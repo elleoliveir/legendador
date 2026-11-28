@@ -12,6 +12,7 @@ Fluxo:
 """
 import argparse
 import csv
+import hashlib
 import json
 import random
 import sys
@@ -74,17 +75,52 @@ def custo(uso, cfg):
 
 # -------------------------------------------------------------- execução
 
+def _assinatura_entradas(falas, base_estado):
+    """Identifica as entradas da comparação; se mudarem (ex.: --refazer a), a revisão salva não vale."""
+    dados = json.dumps([[f["id"], f["ko"], f["en"]] for f in falas] +
+                       [base_estado.get("traducao_ko", {}), base_estado.get("traducao_en", {})],
+                       ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(dados.encode("utf-8")).hexdigest()[:16]
+
+
+def _somar_uso(medicao, uso, segundos, etapa):
+    for k in ("requisicoes", "tokens_entrada", "tokens_saida", "falhas"):
+        medicao[k] = medicao.get(k, 0) + uso.get(k, 0)
+    medicao["espera_s"] = medicao.get("espera_s", 0.0) + uso.get("espera_s", 0.0)
+    medicao[f"tempo_{etapa}_s"] = medicao.get(f"tempo_{etapa}_s", 0.0) + segundos
+    medicao["modelos"] = list(dict.fromkeys(medicao.get("modelos", []) + uso.get("modelos", [])))
+    medicao["sessoes"] = medicao.get("sessoes", 0)
+
+
 def rodar_revisor(nome_prov, pcfg, falas, base_estado, glossario, qa_cfg, pasta, refazer):
     pasta_p = pasta / nome_prov
     pasta_p.mkdir(parents=True, exist_ok=True)
     arq_estado = pasta_p / "estado.json"
     arq_metricas = pasta_p / "metricas.json"
-    if arq_metricas.exists() and not refazer:
-        print(f"  {nome_prov}: já medido (use --refazer {nome_prov} para medir de novo).")
-        return json.loads(arq_metricas.read_text(encoding="utf-8"))
+    assinatura = _assinatura_entradas(falas, base_estado)
 
-    estado = {"traducao_ko": base_estado.get("traducao_ko", {}),
-              "traducao_en": base_estado.get("traducao_en", {})}
+    if arq_metricas.exists() and not refazer:
+        m = json.loads(arq_metricas.read_text(encoding="utf-8"))
+        if m.get("completo", True) and m.get("assinatura_entradas", assinatura) == assinatura:
+            print(f"  {nome_prov}: já medido (use --refazer {nome_prov} para medir de novo).")
+            return m
+
+    # Retoma uma medição interrompida (cota, queda de energia...) se as entradas forem as mesmas.
+    estado = None
+    if arq_estado.exists() and not refazer:
+        salvo = json.loads(arq_estado.read_text(encoding="utf-8"))
+        if salvo.get("_assinatura") == assinatura:
+            estado = salvo
+            feitas = len(estado.get("revisao", {}))
+            print(f"  {nome_prov}: retomando a medição ({feitas}/{len(falas)} falas já revisadas).")
+        else:
+            print(f"  {nome_prov}: as entradas mudaram desde a última medição; recomeçando.")
+    if estado is None:
+        estado = {"_assinatura": assinatura, "_medicao": {},
+                  "traducao_ko": base_estado.get("traducao_ko", {}),
+                  "traducao_en": base_estado.get("traducao_en", {})}
+    medicao = estado.setdefault("_medicao", {})
+    medicao["sessoes"] = medicao.get("sessoes", 0) + 1
 
     def salvar():
         arq_estado.write_text(json.dumps(estado, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -92,42 +128,61 @@ def rodar_revisor(nome_prov, pcfg, falas, base_estado, glossario, qa_cfg, pasta,
     cfg_limpo = {k: v for k, v in pcfg.items() if k != "reserva"}  # comparação pura, sem reserva
     cliente = criar_cliente(cfg_limpo)
     print(f"\n== {nome_prov} ({cliente.nome()}) ==")
-    t0 = time.time()
-    agentes.revisor(cliente, falas, glossario, estado, salvar, qa_cfg,
-                    tamanho_lote=pcfg.get("tamanho_lote", 40))
-    t_revisao = time.time() - t0
+
+    # 1. revisão (obrigatória): se falhar, guarda o que mediu e repassa o erro
+    t0, uso_antes = time.time(), dict(cliente.uso)
+    try:
+        agentes.revisor(cliente, falas, glossario, estado, salvar, qa_cfg,
+                        tamanho_lote=pcfg.get("tamanho_lote", 40))
+    finally:
+        _somar_uso(medicao, _diferenca(cliente.uso, uso_antes), time.time() - t0, "revisao")
+        salvar()
 
     textos = {fid: r["texto"] for fid, r in estado["revisao"].items()}
     _, problemas = qa.checar(falas, textos, qa_cfg)
-    problemas_antes = len(problemas)
-    longas = [f for f in falas if str(f["id"]) in problemas and textos.get(str(f["id"]))]
-    if longas:
-        agentes.encurtar(cliente, longas, estado, salvar, qa_cfg, glossario,
-                         tamanho_lote=pcfg.get("tamanho_lote_encurtar", 25))
-    t_total = time.time() - t0
-    salvar()
+    if "problemas_antes" not in medicao:
+        medicao["problemas_antes"] = len(problemas)
 
-    uso = cliente.uso
+    # 2. encurtador (complementar): se a cota acabar aqui, a revisão já medida não se perde
+    completo = True
+    longas = [f for f in falas if str(f["id"]) in problemas and textos.get(str(f["id"]))
+              and "texto_antes_de_encurtar" not in estado["revisao"][str(f["id"])]]
+    if longas:
+        t1, uso_antes = time.time(), dict(cliente.uso)
+        try:
+            agentes.encurtar(cliente, longas, estado, salvar, qa_cfg, glossario,
+                             tamanho_lote=pcfg.get("tamanho_lote_encurtar", 25))
+        except Exception as e:
+            completo = False
+            print(f"  {nome_prov}: o encurtador parou ({str(e)[:150]}). A revisão foi medida; "
+                  "rode de novo depois para terminar o encurtador.")
+        finally:
+            _somar_uso(medicao, _diferenca(cliente.uso, uso_antes), time.time() - t1, "encurtar")
+            salvar()
+
     duracao_min = max(f["fim"] for f in falas) / 60000
-    c = custo(uso, pcfg)
+    c = custo(medicao, pcfg)
     metricas = {
         "provedor": nome_prov,
-        "modelo": ", ".join(uso["modelos"]) or pcfg.get("modelo"),
+        "modelo": ", ".join(medicao.get("modelos", [])) or pcfg.get("modelo"),
         "formato_saida": getattr(cliente, "formato", "schema nativo"),
         "raciocinio": pcfg.get("raciocinio") or ("desligado" if pcfg.get("provedor") == "ollama" else "—"),
         "local": bool(pcfg.get("local")),
-        "tempo_total_s": round(t_total, 1),
-        "tempo_revisao_s": round(t_revisao, 1),
-        "espera_limites_s": round(uso["espera_s"], 1),
-        "requisicoes": uso["requisicoes"],
-        "falhas": uso["falhas"],
-        "tokens_entrada": uso["tokens_entrada"],
-        "tokens_saida": uso["tokens_saida"],
+        "completo": completo,
+        "sessoes": medicao["sessoes"],
+        "assinatura_entradas": assinatura,
+        "tempo_total_s": round(medicao.get("tempo_revisao_s", 0) + medicao.get("tempo_encurtar_s", 0), 1),
+        "tempo_revisao_s": round(medicao.get("tempo_revisao_s", 0), 1),
+        "espera_limites_s": round(medicao.get("espera_s", 0), 1),
+        "requisicoes": medicao.get("requisicoes", 0),
+        "falhas": medicao.get("falhas", 0),
+        "tokens_entrada": medicao.get("tokens_entrada", 0),
+        "tokens_saida": medicao.get("tokens_saida", 0),
         "custo_real_usd": 0.0 if pcfg.get("camada_gratuita", True) or pcfg.get("local") else c,
         "custo_se_pago_usd": c,
         "custo_por_hora_video_usd": (c / duracao_min * 60) if c is not None and duracao_min else None,
         "duracao_video_min": round(duracao_min, 1),
-        **medir_qualidade(falas, estado["revisao"], qa_cfg, glossario, problemas_antes),
+        **medir_qualidade(falas, estado["revisao"], qa_cfg, glossario, medicao["problemas_antes"]),
     }
     arq_metricas.write_text(json.dumps(metricas, ensure_ascii=False, indent=1), encoding="utf-8")
 
@@ -140,8 +195,13 @@ def rodar_revisor(nome_prov, pcfg, falas, base_estado, glossario, qa_cfg, pasta,
             subs.append(pysubs2.SSAEvent(start=f["inicio"], end=f["fim"], text=r"\N".join(linhas[fid])))
     subs.save(str(pasta_p / "legenda.pt-BR.srt"), encoding="utf-8", format_="srt")
     print(f"  {nome_prov}: {metricas['tempo_total_s']:.0f}s, {metricas['requisicoes']} requisições, "
-          f"{metricas['tokens_entrada'] + metricas['tokens_saida']} tokens.")
+          f"{metricas['tokens_entrada'] + metricas['tokens_saida']} tokens"
+          f"{'' if completo else ' (encurtador incompleto)'}.")
     return metricas
+
+
+def _diferenca(depois, antes):
+    return {k: (v if k == "modelos" else v - antes.get(k, 0)) for k, v in depois.items()}
 
 
 # ------------------------------------------------------- avaliação cega
@@ -242,6 +302,7 @@ TEXTOS = {
                 "Tokens (entrada / saída)", "Custo real", "Custo se fosse pago", "Custo por hora de vídeo",
                 "Dentro do padrão", "Alertas", "Aderência ao glossário", "Nota humana (1–5)"],
         "pendente": "pendente", "raciocinio": "raciocínio", "desligado": "desligado",
+        "incompleto": "<sub>(encurtador incompleto)</sub>",
         "notas": [
             "- **Custo real:** as APIs rodaram na camada gratuita; o Ollama roda no próprio notebook "
             "(RTX 3050, 4 GB), sem custo de API. **Custo se fosse pago:** tokens medidos × preço por "
@@ -260,6 +321,7 @@ TEXTOS = {
                 "Tokens (input / output)", "Actual cost", "Cost if paid", "Cost per hour of video",
                 "Within spec", "Flags", "Glossary adherence", "Human score (1–5)"],
         "pendente": "pending", "raciocinio": "reasoning", "desligado": "off",
+        "incompleto": "<sub>(shortener incomplete)</sub>",
         "notas": [
             "- **Actual cost:** the APIs ran on their free tiers; Ollama runs on the laptop itself "
             "(RTX 3050, 4 GB), with no API cost. **Cost if paid:** measured tokens × price per million "
@@ -287,7 +349,8 @@ def montar_tabela(metricas, notas, nome, idioma="pt"):
         nota = notas.get(m["provedor"])
         ader = m.get("aderencia_glossario_pct")
         L.append(
-            f"| **{m['provedor']}** | `{m['modelo']}`{_detalhe(m, t)} | {_fmt_tempo(m['tempo_total_s'])} "
+            f"| **{m['provedor']}**{'' if m.get('completo', True) else ' ' + t['incompleto']} "
+            f"| `{m['modelo']}`{_detalhe(m, t)} | {_fmt_tempo(m['tempo_total_s'])} "
             f"| {_fmt_tempo(m['espera_limites_s'])} | {m['requisicoes']} "
             f"| {_milhar(m['tokens_entrada'], idioma)} / {_milhar(m['tokens_saida'], idioma)} "
             f"| {_usd(m['custo_real_usd'], 2)} "

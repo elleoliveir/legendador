@@ -50,3 +50,26 @@ def test_provedor_medido_depois_entra_na_mesma_tabela(projeto):
     saida = rodar(projeto, "comparar_revisores.py", "--nome", "demo", "--provedores", "beta")
     assert "| **alfa** |" in saida and "| **beta** |" in saida
     assert (projeto / "resultados" / "demo" / "avaliacao_cega.csv").exists()
+
+
+def test_comparacao_retoma_depois_que_a_cota_acaba(projeto):
+    import yaml
+    cfg = yaml.safe_load((projeto / "config.yaml").read_text(encoding="utf-8"))
+    cfg["comparacao"]["provedores"] = {
+        "gama": {"provedor": "simulado", "modelo": "cota2", "tamanho_lote": 1,
+                 "preco_entrada": 1.0, "preco_saida": 1.0}}
+    (projeto / "config.yaml").write_text(yaml.safe_dump(cfg, allow_unicode=True), encoding="utf-8")
+    rodar(projeto, "traduzir.py", "--ko", "exemplos/demo.ko.srt", "--en", "exemplos/demo.en.srt")
+    pasta = projeto / "resultados" / "demo" / "gama"
+    total = len(json.loads((projeto / "trabalho" / "demo" / "alinhamento.json").read_text(encoding="utf-8")))
+
+    feitas = []
+    for _ in range(total):                       # cada rodada revisa só 2 falas antes da "cota" acabar
+        rodar(projeto, "comparar_revisores.py", "--nome", "demo")
+        estado = json.loads((pasta / "estado.json").read_text(encoding="utf-8"))
+        feitas.append(len(estado.get("revisao", {})))
+        if (pasta / "metricas.json").exists():
+            break
+    assert feitas[0] == 2 and feitas == sorted(feitas) and feitas[-1] == total   # nunca recomeça do zero
+    m = json.loads((pasta / "metricas.json").read_text(encoding="utf-8"))
+    assert m["sessoes"] == len(feitas) and m["requisicoes"] >= total

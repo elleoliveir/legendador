@@ -5,7 +5,7 @@ Use com provedor: simulado no config. Ele "traduz" colocando um prefixo no texto
 import json
 import re
 
-from .llm import ClienteBase, estimar_tokens
+from .llm import ClienteBase, ErroModelo, estimar_tokens
 
 
 class Simulado(ClienteBase):
@@ -20,6 +20,10 @@ class Simulado(ClienteBase):
         return True
 
     def gerar_json(self, sistema, usuario, schema):
+        # modelo "cotaN": simula uma cota que acaba depois de N requisições (para testes de retomada)
+        m = re.fullmatch(r"cota(\d+)", self.modelo)
+        if m and self.uso["requisicoes"] >= int(m.group(1)):
+            raise ErroModelo("Cota esgotada (simulada)")
         resposta = self._responder(usuario, schema)
         self._registrar(estimar_tokens(sistema + usuario),
                         estimar_tokens(json.dumps(resposta, ensure_ascii=False)))

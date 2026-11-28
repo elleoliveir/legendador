@@ -78,6 +78,21 @@ To compare Mistral, Groq, Gemini and Ollama:
 - **Measured cost, not guessed.** Real tokens from each response × published price; actual cost is zero (free tier or local), and the table also shows what it would cost on a paid plan.
 - **Blind human evaluation.** Versions appear shuffled, without the reviewer's name, on a sample that favors lines where reviewers disagree — where the score actually says something.
 
-## 12. No third-party content in the repository
+## 12. Economy review
+
+**Problem.** In the first test, the local reviewer (`qwen3:8b`, which doesn't fit entirely in 4 GB and partly runs in RAM) took almost 1 hour for a 15-minute video. The bottleneck was generated text: for every line the reviewer rewrote the whole subtitle plus choice, flag and note (~50 tokens), even when it only picked A or B. On a local model, output tokens are generated one at a time.
+
+**Decision.**
+- **Non-AI triage:** lines where A and B are 90% or more similar, and where glossary terms are translated as agreed, are accepted directly.
+- **Minimal output:** for an unchanged "A" or "B" the reviewer returns an empty `texto` and the code recovers the chosen version; only "fusao" and "nova" carry text.
+- **More of the model on the GPU:** 4096 context on Ollama, `keep_alive` between batches and, on the server, `OLLAMA_FLASH_ATTENTION=1` and `OLLAMA_KV_CACHE_TYPE=q8_0`. The comparison measures how much of the model stayed in VRAM.
+
+**Why not RAG.** Retrieving context increases the input text, which makes each request slower. RAG makes sense for quality (a translation memory across episodes), not for speed.
+
+**Comparison fairness.** The triage is deterministic and the review mode applies to every reviewer; changing the mode invalidates previous measurements (the input signature includes the mode).
+
+**Ruled out for now.** Swapping the local reviewer for `qwen3:4b`, which fits entirely on the GPU: left for a comparison among local models only.
+
+## 13. No third-party content in the repository
 
 Videos, official subtitles, translations of the test episode and the evaluation spreadsheet stay out of Git (`.gitignore`). The repository publishes code, metrics and the comparison table. Tests use synthetic subtitles written for the project.

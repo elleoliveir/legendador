@@ -114,6 +114,15 @@ O resultado fica em `saida\`. Comece pelo `ID.relatorio.md`: ele lista as falas 
 
 ## 7. Comparar revisores
 
+**Antes, deixe o Ollama usar melhor a GPU** (uma vez só):
+
+```powershell
+setx OLLAMA_FLASH_ATTENTION 1
+setx OLLAMA_KV_CACHE_TYPE q8_0
+```
+
+Feche o Ollama pelo ícone perto do relógio e abra de novo. Durante a revisão, `ollama ps` mostra quanto do modelo está na GPU (a tabela da comparação também registra isso).
+
 ```powershell
 ollama pull qwen3:8b
 python comparar_revisores.py --nome ID --provedores mistral groq ollama

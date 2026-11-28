@@ -58,6 +58,11 @@ revisor:
   # num_ctx: 8192
   # tamanho_lote: 20
 
+# Como o revisor trabalha (vale para o pipeline e para a comparação, igual para todos os revisores)
+revisao:
+  modo: economico            # economico: triagem sem IA + revisor só escreve o que muda | completo
+  limiar_triagem: 0.9        # A e B com 90% ou mais de semelhança (e glossário ok) são aceitas sem IA
+
 # Checagem automática (sem IA)
 qa:
   max_linhas: 2
@@ -146,7 +151,7 @@ comparacao:
     ollama:
       provedor: ollama               # 100% local: sem cota, sem custo de API
       modelo: qwen3:8b               # rode antes: ollama pull qwen3:8b
-      num_ctx: 8192
+      num_ctx: 4096                  # contexto menor = mais camadas do modelo cabem na GPU
       temperatura: 0.2
       tamanho_lote: 20
       tamanho_lote_encurtar: 20

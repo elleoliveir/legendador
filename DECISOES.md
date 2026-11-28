@@ -78,6 +78,21 @@ Para comparar Mistral, Groq, Gemini e Ollama:
 - **Custo medido, não estimado de cabeça.** Tokens reais de cada resposta × preço publicado; custo real é zero (camada gratuita ou local), e a tabela mostra também quanto custaria pagando.
 - **Avaliação humana cega.** As versões aparecem embaralhadas, sem o nome do revisor, numa amostra que prioriza falas em que os revisores discordam — onde a nota diz alguma coisa.
 
-## 12. Nada de conteúdo de terceiros no repositório
+## 12. Revisão econômica
+
+**Problema.** No primeiro teste, o revisor local (`qwen3:8b`, que não cabe inteiro nos 4 GB e roda em parte na RAM) levou quase 1 hora para um vídeo de 15 minutos. O gargalo era o texto gerado: para cada fala o revisor reescrevia a legenda inteira, mais escolha, alerta e nota (~50 tokens), mesmo quando só escolhia A ou B. Num modelo local, cada token de saída é gerado um por vez.
+
+**Decisão.**
+- **Triagem sem IA:** falas em que A e B têm 90% ou mais de semelhança, e em que os termos do glossário estão traduzidos como combinado, são aceitas direto.
+- **Saída mínima:** para "A" ou "B" sem mudança o revisor devolve `texto` vazio, e o código recupera a versão escolhida; só "fusao" e "nova" trazem texto.
+- **Mais do modelo na GPU:** contexto de 4096 no Ollama, `keep_alive` entre os lotes e, no servidor, `OLLAMA_FLASH_ATTENTION=1` e `OLLAMA_KV_CACHE_TYPE=q8_0`. A comparação mede quanto do modelo ficou na VRAM.
+
+**Por que não RAG.** Recuperar contexto aumenta o texto de entrada, o que deixa cada pedido mais lento. RAG faz sentido para qualidade (uma memória de tradução entre episódios), não para velocidade.
+
+**Justiça da comparação.** A triagem é determinística e o modo de revisão vale para todos os revisores; mudar o modo invalida as medições anteriores (a assinatura das entradas inclui o modo).
+
+**Descartado por enquanto.** Trocar o revisor local pelo `qwen3:4b`, que cabe inteiro na GPU: fica para uma comparação só entre modelos locais.
+
+## 13. Nada de conteúdo de terceiros no repositório
 
 Vídeos, legendas oficiais, traduções do episódio de teste e a planilha de avaliação ficam fora do Git (`.gitignore`). O repositório publica código, métricas e a tabela comparativa. Os testes usam legendas sintéticas escritas para o projeto.

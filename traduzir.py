@@ -220,8 +220,11 @@ def main():
     cliente_rev = None
     if rcfg.get("ativo", True):
         cliente_rev = criar_cliente(rcfg)
+        rev_cfg = cfg.get("revisao", {})
         agentes.revisor(cliente_rev, falas, glossario, estado, salvar, qa_cfg,
-                        tamanho_lote=rcfg.get("tamanho_lote", 40))
+                        tamanho_lote=rcfg.get("tamanho_lote", 40),
+                        modo=rev_cfg.get("modo", "economico"),
+                        limiar_triagem=rev_cfg.get("limiar_triagem", 0.9))
     else:
         agentes.revisao_sem_revisor(falas, estado)
         salvar()

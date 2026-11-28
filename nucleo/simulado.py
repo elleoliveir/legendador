@@ -25,6 +25,10 @@ class Simulado(ClienteBase):
         if m and self.uso["requisicoes"] >= int(m.group(1)):
             raise ErroModelo("Cota esgotada (simulada)")
         resposta = self._responder(usuario, schema)
+        if "VAZIO" in sistema and "revisoes" in resposta:   # modo econômico: A/B sem mudança vêm vazios
+            for r in resposta["revisoes"]:
+                if r["escolha"] in ("A", "B"):
+                    r["texto"] = ""
         self._registrar(estimar_tokens(sistema + usuario),
                         estimar_tokens(json.dumps(resposta, ensure_ascii=False)))
         return resposta

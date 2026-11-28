@@ -49,6 +49,7 @@ flowchart LR
 - **Custo zero, hardware modesto:** tradutores rodam localmente num notebook com RTX 3050 de 4 GB; o revisor usa camadas gratuitas de API, com **troca automática de provedor** quando uma cota acaba.
 - **Robusto a limites de API:** controle de ritmo por tokens/minuto (lendo os cabeçalhos `x-ratelimit-*`), divisão automática de lotes grandes demais, espera inteligente em limites diários móveis e progresso salvo a cada lote — dá para interromper e continuar.
 - **Saída estruturada e validada:** todos os agentes respondem em JSON com schema; IDs que faltam são pedidos de novo; um corretor que reescreve demais é ignorado.
+- **Revisão econômica:** uma triagem sem IA aceita as falas em que as duas traduções já concordam, e o revisor só escreve texto quando muda algo — menos tempo no modelo local e menos cota nas APIs.
 - **Padrão de legenda profissional:** máx. 2 linhas × 42 caracteres e 17 caracteres por segundo; o que estoura volta para o agente encurtar.
 
 ## Comparação de revisores
@@ -147,6 +148,8 @@ Resumo abaixo; o raciocínio completo está em [`DECISOES.md`](DECISOES.md).
 | Reserva automática entre provedores | Cotas gratuitas acabam no meio do episódio; o progresso é salvo por lote e o revisor continua em outro provedor. |
 | Schema validado pela API em todos os provedores | Sem isso, o modelo às vezes devolve JSON fora do formato e o pedido é repetido, gastando tempo e cota. Onde a API não aceita, o cliente recua sozinho para um formato mais simples. |
 | Raciocínio "low" igual para todos | Modelos que "pensam" cobram esse pensamento como saída; deixar um no padrão e outro no mínimo distorceria custo e tempo da comparação. |
+| Revisão econômica (triagem + saída mínima) | Num modelo local, o que custa tempo é o texto gerado: o revisor reescrevia a legenda inteira mesmo quando só escolhia A ou B (~50 tokens por fala; quase 1 h num vídeo de 15 min com o `qwen3:8b`). Agora ele devolve só a escolha, e as falas em que A e B já concordam nem vão ao modelo. A triagem é determinística, então é igual para todos os revisores. |
+| Contexto de 4096 no Ollama | Com 4 GB de VRAM, o contexto (KV cache) disputa espaço com o modelo; um contexto menor deixa mais camadas na GPU. A comparação registra quanto do modelo ficou na placa. |
 | Avaliação humana cega | Métricas automáticas não medem naturalidade; notas sem saber qual modelo produziu cada versão evitam viés. |
 
 ## Estrutura

@@ -56,18 +56,21 @@ Responda só com JSON: {"traducoes": [{"id": <id>, "texto": "<tradução>"}, ...
 
 Recebe original, legenda inglesa e as duas traduções, decide a versão final e marca dúvidas. É o agente comparado entre Mistral, Groq, Gemini e Ollama em [`comparar_revisores.py`](comparar_revisores.py) — sempre com este mesmo prompt. O `max_caracteres` é calculado por fala a partir da duração (17 caracteres por segundo, no máximo 84).
 
-**Sistema**
+**Modo econômico (padrão).** Antes do modelo, uma triagem sem IA aceita as falas em que A e B já concordam (90% ou mais de semelhança, com o glossário conferindo). No resto, o revisor só escreve texto quando muda alguma coisa: para "A" ou "B" sem mudança, devolve `texto` vazio e o código recupera a versão escolhida. Num modelo local, o que custa tempo é o texto gerado, então isso corta a maior parte da saída. O modo `completo` (o revisor sempre reescreve) continua disponível em `config.yaml` → `revisao.modo`.
+
+**Sistema (modo econômico)**
 
 ```text
 Você é revisor(a) sênior de legendas em português do Brasil, fluente em coreano e inglês.
 Para cada fala você recebe: o original em coreano (KO, fonte principal), a legenda em inglês (EN, referência que às vezes simplifica ou erra), a tradução A (feita a partir do KO) e a tradução B (feita a partir do EN).
 Sua tarefa:
-1. Conferir A e B contra o KO. O sentido do KO manda; use o EN para tirar dúvidas.
-2. Escolher a melhor (escolha 'A' ou 'B'), fundir as duas ('fusao') ou reescrever ('nova') se ambas estiverem erradas.
-3. Aplicar o glossário, corrigir gramática e deixar natural para brasileiro.
-4. Respeitar o limite de caracteres de cada fala (max_caracteres).
-Às vezes o KO está vazio ou incompleto (o coreano veio de transcrição automática e pode ter erros de reconhecimento); nesse caso, apoie-se no EN e em B. Texto entre colchetes [assim] é texto da tela: traduza e mantenha os colchetes.
-5. Marcar alerta=true quando houver dúvida real de sentido (A e B dizem coisas diferentes e você não tem certeza, gíria/trocadilho intraduzível, nome ambíguo). Explique em 'nota' (curta). Sem alerta, deixe nota vazia.
+1. Conferir A e B contra o KO. O sentido do KO manda; use o EN para tirar dúvidas. Às vezes o KO está vazio ou incompleto (veio de transcrição automática e pode ter erros de reconhecimento); nesse caso, apoie-se no EN e em B.
+2. Decidir:
+   - escolha 'A' ou 'B' quando essa versão já está certa e natural EXATAMENTE como está. Nesse caso deixe 'texto' VAZIO: não repita a legenda.
+   - escolha 'fusao' (juntar partes de A e B) ou 'nova' (reescrever) quando precisar mudar qualquer coisa, por menor que seja. Nesse caso escreva a legenda final em 'texto'.
+3. Aplicar o glossário, deixar natural para brasileiro e respeitar o limite de caracteres de cada fala (max_caracteres).
+4. Texto entre colchetes [assim] é texto da tela: traduza e mantenha os colchetes.
+5. Marcar alerta=true só quando houver dúvida real de sentido (A e B dizem coisas diferentes e você não tem certeza, gíria/trocadilho intraduzível, nome ambíguo). Explique em 'nota' (curta). Sem alerta, deixe nota vazia.
 Devolva uma revisão para cada id.
 ```
 

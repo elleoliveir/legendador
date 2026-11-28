@@ -128,6 +128,18 @@ class Ollama(ClienteBase):
                 f"Instalados: {', '.join(instalados) or 'nenhum'}")
         return True
 
+    def gpu_pct(self):
+        """Quanto do modelo carregado está na VRAM (o resto roda na CPU/RAM, bem mais devagar)."""
+        try:
+            r = requests.get(f"{self.url}/api/ps", timeout=10)
+            r.raise_for_status()
+            for m in r.json().get("models", []):
+                if m.get("name", "").split(":")[0] == self.modelo.split(":")[0] and m.get("size"):
+                    return 100.0 * m.get("size_vram", 0) / m["size"]
+        except (requests.RequestException, ValueError, KeyError):
+            pass
+        return None
+
     def gerar_json(self, sistema, usuario, schema):
         if "qwen3" in self.modelo.lower():
             usuario = usuario + "\n/no_think"
@@ -138,6 +150,7 @@ class Ollama(ClienteBase):
             "format": schema,          # saída estruturada (JSON schema)
             "stream": False,
             "think": False,            # desliga o "modo pensamento" (Qwen3 etc.)
+            "keep_alive": "30m",       # mantém o modelo carregado entre os lotes
             "options": {"num_ctx": self.num_ctx, "temperature": self.temperatura},
         }
         r = requests.post(f"{self.url}/api/chat", json=corpo, timeout=self.timeout)

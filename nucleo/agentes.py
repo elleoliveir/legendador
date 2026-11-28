@@ -1,5 +1,7 @@
 """Etapas 2 a 4: Tradutor A (KO→PT), Tradutor B (EN→PT), Revisor e Encurtador."""
 import json
+import re
+from difflib import SequenceMatcher
 
 from .llm import ErroModelo
 
@@ -174,29 +176,101 @@ def limite_caracteres(fala, qa_cfg):
     return max(12, min(teto, int(qa_cfg["max_cps"] * dur)))
 
 
-def revisor(cliente, falas, glossario, estado, salvar, qa_cfg, tamanho_lote=40):
+SISTEMA_REVISOR_COMPLETO = (
+    "Você é revisor(a) sênior de legendas em português do Brasil, fluente em coreano e inglês.\n"
+    "Para cada fala você recebe: o original em coreano (KO, fonte principal), a legenda em inglês "
+    "(EN, referência que às vezes simplifica ou erra), a tradução A (feita a partir do KO) e a "
+    "tradução B (feita a partir do EN).\n"
+    "Sua tarefa:\n"
+    "1. Conferir A e B contra o KO. O sentido do KO manda; use o EN para tirar dúvidas.\n"
+    "2. Escolher a melhor (escolha 'A' ou 'B'), fundir as duas ('fusao') ou reescrever ('nova') "
+    "se ambas estiverem erradas.\n"
+    "3. Aplicar o glossário, corrigir gramática e deixar natural para brasileiro.\n"
+    "4. Respeitar o limite de caracteres de cada fala (max_caracteres).\n"
+    "Às vezes o KO está vazio ou incompleto (o coreano veio de transcrição automática e pode ter "
+    "erros de reconhecimento); nesse caso, apoie-se no EN e em B. Texto entre colchetes [assim] é "
+    "texto da tela: traduza e mantenha os colchetes.\n"
+    "5. Marcar alerta=true quando houver dúvida real de sentido (A e B dizem coisas diferentes e "
+    "você não tem certeza, gíria/trocadilho intraduzível, nome ambíguo). Explique em 'nota' "
+    "(curta). Sem alerta, deixe nota vazia.\n"
+    "Devolva uma revisão para cada id."
+)
+
+# Modo econômico: o revisor só escreve texto quando muda alguma coisa. Na maioria das falas ele
+# apenas escolhe A ou B, e reescrever a legenda inteira era o que mais custava tempo e tokens.
+SISTEMA_REVISOR_ECONOMICO = (
+    "Você é revisor(a) sênior de legendas em português do Brasil, fluente em coreano e inglês.\n"
+    "Para cada fala você recebe: o original em coreano (KO, fonte principal), a legenda em inglês "
+    "(EN, referência que às vezes simplifica ou erra), a tradução A (feita a partir do KO) e a "
+    "tradução B (feita a partir do EN).\n"
+    "Sua tarefa:\n"
+    "1. Conferir A e B contra o KO. O sentido do KO manda; use o EN para tirar dúvidas. Às vezes o "
+    "KO está vazio ou incompleto (veio de transcrição automática e pode ter erros de reconhecimento); "
+    "nesse caso, apoie-se no EN e em B.\n"
+    "2. Decidir:\n"
+    "   - escolha 'A' ou 'B' quando essa versão já está certa e natural EXATAMENTE como está. "
+    "Nesse caso deixe 'texto' VAZIO: não repita a legenda.\n"
+    "   - escolha 'fusao' (juntar partes de A e B) ou 'nova' (reescrever) quando precisar mudar "
+    "qualquer coisa, por menor que seja. Nesse caso escreva a legenda final em 'texto'.\n"
+    "3. Aplicar o glossário, deixar natural para brasileiro e respeitar o limite de caracteres de "
+    "cada fala (max_caracteres).\n"
+    "4. Texto entre colchetes [assim] é texto da tela: traduza e mantenha os colchetes.\n"
+    "5. Marcar alerta=true só quando houver dúvida real de sentido (A e B dizem coisas diferentes e "
+    "você não tem certeza, gíria/trocadilho intraduzível, nome ambíguo). Explique em 'nota' "
+    "(curta). Sem alerta, deixe nota vazia.\n"
+    "Devolva uma revisão para cada id."
+)
+
+
+def _normalizar(texto):
+    return " ".join(re.sub(r"[\W_]+", " ", texto.lower()).split())
+
+
+def _glossario_confere(f, texto, glossario):
+    """Todo termo do glossário que aparece no KO/EN tem a tradução combinada no texto?"""
+    termos = (glossario or {}).get("termos") or {}
+    origem, final = f"{f['ko']} {f['en']}".lower(), texto.lower()
+    for k, v in termos.items():
+        if str(k).lower() in origem:
+            alternativas = [a.strip() for a in str(v).replace("(", "").replace(")", "").lower().split("/")]
+            if not any(a and a.split()[0] in final for a in alternativas):
+                return False
+    return True
+
+
+def triagem(falas, estado, glossario, limiar=0.9):
+    """Aceita sem IA as falas em que A e B já concordam (e o glossário confere).
+
+    É determinística: as mesmas falas são aceitas para qualquer revisor, então a comparação
+    entre revisores continua justa. Devolve quantas falas foram aceitas agora."""
+    trad_a, trad_b = estado.get("traducao_ko", {}), estado.get("traducao_en", {})
+    rev = estado.setdefault("revisao", {})
+    aceitas = 0
+    for f in falas:
+        fid = str(f["id"])
+        a, b = trad_a.get(fid, ""), trad_b.get(fid, "")
+        if fid in rev or not a or not b:
+            continue
+        na, nb = _normalizar(a), _normalizar(b)
+        if (na == nb or SequenceMatcher(None, na, nb).ratio() >= limiar) and _glossario_confere(f, a, glossario):
+            rev[fid] = {"texto": a, "escolha": "auto", "alerta": False, "nota": ""}
+            aceitas += 1
+    return aceitas
+
+
+def revisor(cliente, falas, glossario, estado, salvar, qa_cfg, tamanho_lote=40,
+            modo="economico", limiar_triagem=0.9):
+    """modo: "economico" (triagem + revisor só escreve o que muda) ou "completo" (sempre reescreve)."""
     trad_a = estado.get("traducao_ko", {})
     trad_b = estado.get("traducao_en", {})
+    economico = modo == "economico"
+    sistema = SISTEMA_REVISOR_ECONOMICO if economico else SISTEMA_REVISOR_COMPLETO
 
-    sistema = (
-        "Você é revisor(a) sênior de legendas em português do Brasil, fluente em coreano e inglês.\n"
-        "Para cada fala você recebe: o original em coreano (KO, fonte principal), a legenda em inglês "
-        "(EN, referência que às vezes simplifica ou erra), a tradução A (feita a partir do KO) e a "
-        "tradução B (feita a partir do EN).\n"
-        "Sua tarefa:\n"
-        "1. Conferir A e B contra o KO. O sentido do KO manda; use o EN para tirar dúvidas.\n"
-        "2. Escolher a melhor (escolha 'A' ou 'B'), fundir as duas ('fusao') ou reescrever ('nova') "
-        "se ambas estiverem erradas.\n"
-        "3. Aplicar o glossário, corrigir gramática e deixar natural para brasileiro.\n"
-        "4. Respeitar o limite de caracteres de cada fala (max_caracteres).\n"
-        "Às vezes o KO está vazio ou incompleto (o coreano veio de transcrição automática e pode ter "
-        "erros de reconhecimento); nesse caso, apoie-se no EN e em B. Texto entre colchetes [assim] é "
-        "texto da tela: traduza e mantenha os colchetes.\n"
-        "5. Marcar alerta=true quando houver dúvida real de sentido (A e B dizem coisas diferentes e "
-        "você não tem certeza, gíria/trocadilho intraduzível, nome ambíguo). Explique em 'nota' "
-        "(curta). Sem alerta, deixe nota vazia.\n"
-        "Devolva uma revisão para cada id."
-    )
+    if economico:
+        aceitas = triagem(falas, estado, glossario, limiar_triagem)
+        if aceitas:
+            print(f"  Triagem: {aceitas} falas em que A e B já concordam foram aceitas sem IA.")
+            salvar()
 
     def func_lote(lote):
         itens = []
@@ -219,12 +293,21 @@ def revisor(cliente, falas, glossario, estado, salvar, qa_cfg, tamanho_lote=40):
         saida = {}
         for r in resp.get("revisoes", []):
             fid = int(r.get("id", -1))
-            if fid in validos and r.get("texto", "").strip():
-                saida[fid] = {"texto": r["texto"].strip(), "escolha": r.get("escolha", ""),
+            if fid not in validos:
+                continue
+            texto, escolha = (r.get("texto") or "").strip(), r.get("escolha", "")
+            if economico and not texto and escolha in ("A", "B"):
+                # A/B sem mudança: o código recupera o texto escolhido (cai para o outro se vazio)
+                principal, outro = (trad_a, trad_b) if escolha == "A" else (trad_b, trad_a)
+                texto = principal.get(str(fid), "") or outro.get(str(fid), "")
+                if not principal.get(str(fid)):
+                    escolha = "B" if escolha == "A" else "A"
+            if texto:
+                saida[fid] = {"texto": texto, "escolha": escolha,
                               "alerta": bool(r.get("alerta")), "nota": r.get("nota", "")}
         return saida
 
-    rotulo = f"Revisor ({cliente.nome()})"
+    rotulo = f"Revisor ({cliente.nome()}, modo {modo})"
     return processar_em_lotes(falas, tamanho_lote, estado, "revisao", func_lote, rotulo, salvar)
 
 

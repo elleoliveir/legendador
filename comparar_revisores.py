@@ -75,10 +75,11 @@ def custo(uso, cfg):
 
 # -------------------------------------------------------------- execução
 
-def _assinatura_entradas(falas, base_estado):
-    """Identifica as entradas da comparação; se mudarem (ex.: --refazer a), a revisão salva não vale."""
+def _assinatura_entradas(falas, base_estado, rev_cfg=None):
+    """Identifica entradas e modo de revisão; se mudarem (ex.: --refazer a), a revisão salva não vale."""
     dados = json.dumps([[f["id"], f["ko"], f["en"]] for f in falas] +
-                       [base_estado.get("traducao_ko", {}), base_estado.get("traducao_en", {})],
+                       [base_estado.get("traducao_ko", {}), base_estado.get("traducao_en", {}),
+                        rev_cfg or {}],
                        ensure_ascii=False, sort_keys=True)
     return hashlib.sha256(dados.encode("utf-8")).hexdigest()[:16]
 
@@ -92,12 +93,13 @@ def _somar_uso(medicao, uso, segundos, etapa):
     medicao["sessoes"] = medicao.get("sessoes", 0)
 
 
-def rodar_revisor(nome_prov, pcfg, falas, base_estado, glossario, qa_cfg, pasta, refazer):
+def rodar_revisor(nome_prov, pcfg, falas, base_estado, glossario, qa_cfg, pasta, refazer, rev_cfg=None):
     pasta_p = pasta / nome_prov
     pasta_p.mkdir(parents=True, exist_ok=True)
     arq_estado = pasta_p / "estado.json"
     arq_metricas = pasta_p / "metricas.json"
-    assinatura = _assinatura_entradas(falas, base_estado)
+    rev_cfg = rev_cfg or {"modo": "economico", "limiar_triagem": 0.9}
+    assinatura = _assinatura_entradas(falas, base_estado, rev_cfg)
 
     if arq_metricas.exists() and not refazer:
         m = json.loads(arq_metricas.read_text(encoding="utf-8"))
@@ -133,10 +135,18 @@ def rodar_revisor(nome_prov, pcfg, falas, base_estado, glossario, qa_cfg, pasta,
     t0, uso_antes = time.time(), dict(cliente.uso)
     try:
         agentes.revisor(cliente, falas, glossario, estado, salvar, qa_cfg,
-                        tamanho_lote=pcfg.get("tamanho_lote", 40))
+                        tamanho_lote=pcfg.get("tamanho_lote", 40),
+                        modo=rev_cfg.get("modo", "economico"),
+                        limiar_triagem=rev_cfg.get("limiar_triagem", 0.9))
     finally:
         _somar_uso(medicao, _diferenca(cliente.uso, uso_antes), time.time() - t0, "revisao")
         salvar()
+
+    if hasattr(cliente, "gpu_pct"):
+        pct = cliente.gpu_pct()
+        if pct is not None:
+            medicao["gpu_pct"] = pct
+            print(f"  {nome_prov}: {pct:.0f}% do modelo estava na GPU.")
 
     textos = {fid: r["texto"] for fid, r in estado["revisao"].items()}
     _, problemas = qa.checar(falas, textos, qa_cfg)
@@ -168,6 +178,9 @@ def rodar_revisor(nome_prov, pcfg, falas, base_estado, glossario, qa_cfg, pasta,
         "formato_saida": getattr(cliente, "formato", "schema nativo"),
         "raciocinio": pcfg.get("raciocinio") or ("desligado" if pcfg.get("provedor") == "ollama" else "—"),
         "local": bool(pcfg.get("local")),
+        "gpu_pct": medicao.get("gpu_pct"),
+        "modo_revisao": rev_cfg.get("modo", "economico"),
+        "aceitas_na_triagem": sum(1 for r in estado["revisao"].values() if r.get("escolha") == "auto"),
         "completo": completo,
         "sessoes": medicao["sessoes"],
         "assinatura_entradas": assinatura,
@@ -279,6 +292,8 @@ def _detalhe(m, t=None):
     if m.get("raciocinio") not in (None, "—"):
         nivel = t["desligado"] if m["raciocinio"] == "desligado" else m["raciocinio"]
         partes.append(f"{t['raciocinio']} {nivel}")
+    if m.get("gpu_pct") is not None:
+        partes.append(f"{m['gpu_pct']:.0f}% {t['gpu']}")
     if m.get("formato_saida") and m["formato_saida"] != "schema nativo":
         partes.append(m["formato_saida"].replace("_", " "))
     return f"<br><sub>{' · '.join(partes)}</sub>" if partes else ""
@@ -297,12 +312,12 @@ TEXTOS = {
         "vazio": "_Nenhum revisor medido ainda._",
         "intro": "Episódio de teste: `{nome}` ({dur:.0f} min de vídeo, {falas} falas). Mesmas entradas e "
                  "mesmo prompt para todos os revisores (KO do Whisper, legenda oficial em EN, traduções A e B "
-                 "do `qwen3:4b` local).",
+                 "do `qwen3:4b` local). Revisão no modo `{modo}`{triagem}.",
         "cab": ["Revisor", "Modelo", "Tempo total", "Espera por limites", "Requisições",
                 "Tokens (entrada / saída)", "Custo real", "Custo se fosse pago", "Custo por hora de vídeo",
                 "Dentro do padrão", "Alertas", "Aderência ao glossário", "Nota humana (1–5)"],
         "pendente": "pendente", "raciocinio": "raciocínio", "desligado": "desligado",
-        "incompleto": "<sub>(encurtador incompleto)</sub>",
+        "incompleto": "<sub>(encurtador incompleto)</sub>", "gpu": "na GPU",
         "notas": [
             "- **Custo real:** as APIs rodaram na camada gratuita; o Ollama roda no próprio notebook "
             "(RTX 3050, 4 GB), sem custo de API. **Custo se fosse pago:** tokens medidos × preço por "
@@ -316,12 +331,12 @@ TEXTOS = {
         "vazio": "_No reviewer measured yet._",
         "intro": "Test episode: `{nome}` ({dur:.0f} min of video, {falas} lines). Same inputs and same "
                  "prompt for every reviewer (Korean from Whisper, official English subtitles, translations A "
-                 "and B from local `qwen3:4b`).",
+                 "and B from local `qwen3:4b`). Review mode: `{modo}`{triagem}.",
         "cab": ["Reviewer", "Model", "Total time", "Waiting on limits", "Requests",
                 "Tokens (input / output)", "Actual cost", "Cost if paid", "Cost per hour of video",
                 "Within spec", "Flags", "Glossary adherence", "Human score (1–5)"],
         "pendente": "pending", "raciocinio": "reasoning", "desligado": "off",
-        "incompleto": "<sub>(shortener incomplete)</sub>",
+        "incompleto": "<sub>(shortener incomplete)</sub>", "gpu": "on GPU",
         "notas": [
             "- **Actual cost:** the APIs ran on their free tiers; Ollama runs on the laptop itself "
             "(RTX 3050, 4 GB), with no API cost. **Cost if paid:** measured tokens × price per million "
@@ -342,7 +357,14 @@ def montar_tabela(metricas, notas, nome, idioma="pt"):
     if not metricas:
         return t["vazio"]
     dur = metricas[0]["duracao_video_min"]
-    L = [t["intro"].format(nome=nome, dur=dur, falas=metricas[0]["falas"]), "",
+    modo = metricas[0].get("modo_revisao", "completo")
+    n_auto = metricas[0].get("aceitas_na_triagem", 0)
+    triagem = ""
+    if n_auto:
+        triagem = (f"; {n_auto} falas em que A e B já concordavam foram aceitas sem IA, iguais para todos"
+                   if idioma == "pt" else
+                   f"; {n_auto} lines where A and B already agreed were accepted without AI, the same for all")
+    L = [t["intro"].format(nome=nome, dur=dur, falas=metricas[0]["falas"], modo=modo, triagem=triagem), "",
          "| " + " | ".join(t["cab"]) + " |",
          "|" + "---|" * len(t["cab"])]
     for m in metricas:
@@ -438,7 +460,8 @@ def main():
             continue
         refazer = args.refazer is not None and (not args.refazer or p in args.refazer)
         try:
-            metricas.append(rodar_revisor(p, provs_cfg[p], falas, base, glossario, qa_cfg, pasta, refazer))
+            metricas.append(rodar_revisor(p, provs_cfg[p], falas, base, glossario, qa_cfg, pasta, refazer,
+                                          cfg.get("revisao")))
         except Exception as e:  # um provedor fora do ar não derruba a comparação dos outros
             print(f"  {p}: falhou ({e.__class__.__name__}: {str(e)[:200]}). O progresso fica salvo; "
                   "rode de novo depois para continuar.")

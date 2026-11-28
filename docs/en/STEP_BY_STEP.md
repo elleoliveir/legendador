@@ -114,6 +114,15 @@ The result goes to `saida\`. Start with `ID.relatorio.md`: it lists the lines wh
 
 ## 7. Compare reviewers
 
+**First, let Ollama make better use of the GPU** (once):
+
+```powershell
+setx OLLAMA_FLASH_ATTENTION 1
+setx OLLAMA_KV_CACHE_TYPE q8_0
+```
+
+Quit Ollama from the icon near the clock and open it again. During the review, `ollama ps` shows how much of the model is on the GPU (the comparison table records it too).
+
 ```powershell
 ollama pull qwen3:8b
 python comparar_revisores.py --nome ID --provedores mistral groq ollama

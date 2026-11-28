@@ -42,7 +42,7 @@ def test_modo_economico_recupera_o_texto_escolhido():
     cli = Revisor([
         {"id": 1, "escolha": "A", "texto": "", "alerta": False, "nota": ""},
         {"id": 2, "escolha": "fusao", "texto": "Vem aqui", "alerta": True, "nota": "tom"},
-        {"id": 3, "escolha": "A", "texto": "", "alerta": False, "nota": ""},   # A vazio: usa B
+        {"id": 3, "escolha": "A", "alerta": False},                             # A vazio: usa B
     ])
     rev = agentes.revisor(cli, falas, {}, estado, lambda: None, QA, tamanho_lote=10)
     assert rev["1"]["texto"] == "Vai" and rev["1"]["escolha"] == "A"
@@ -89,3 +89,16 @@ def test_ollama_envia_num_gpu_so_quando_configurado(monkeypatch):
     L.Ollama("qwen3:8b").gerar_json("s", "u", {})
     L.Ollama("qwen3:8b", num_gpu=20).gerar_json("s", "u", {})
     assert "num_gpu" not in corpos[0]["options"] and corpos[1]["options"]["num_gpu"] == 20
+
+
+def test_letra_no_lugar_do_texto_vira_escolha():
+    falas = [fala(1, "가", "Go")]
+    estado = {"traducao_ko": {"1": "Vai"}, "traducao_en": {"1": "Vá agora"}}
+    cli = Revisor([{"id": 1, "escolha": "fusao", "texto": "B", "alerta": False}])
+    rev = agentes.revisor(cli, falas, {}, estado, lambda: None, QA)
+    assert rev["1"]["texto"] == "Vá agora" and rev["1"]["escolha"] == "B"
+
+
+def test_schema_economico_deixa_texto_opcional():
+    item = agentes.SCHEMA_REVISAO_ECONOMICO["properties"]["revisoes"]["items"]
+    assert "texto" not in item["required"] and "nota" not in item["required"]

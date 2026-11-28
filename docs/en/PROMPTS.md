@@ -79,11 +79,12 @@ Para cada fala você recebe: o original em coreano (KO, fonte principal), a lege
 Sua tarefa:
 1. Conferir A e B contra o KO. O sentido do KO manda; use o EN para tirar dúvidas. Às vezes o KO está vazio ou incompleto (veio de transcrição automática e pode ter erros de reconhecimento); nesse caso, apoie-se no EN e em B.
 2. Decidir:
-   - escolha 'A' ou 'B' quando essa versão já está certa e natural EXATAMENTE como está. Nesse caso deixe 'texto' VAZIO: não repita a legenda.
+   - escolha 'A' ou 'B' quando essa versão já está certa e natural EXATAMENTE como está. Nesse caso NÃO inclua o campo 'texto' (ou deixe-o VAZIO): não repita a legenda.
    - escolha 'fusao' (juntar partes de A e B) ou 'nova' (reescrever) quando precisar mudar qualquer coisa, por menor que seja. Nesse caso escreva a legenda final em 'texto'.
 3. Aplicar o glossário, deixar natural para brasileiro e respeitar o limite de caracteres de cada fala (max_caracteres).
 4. Texto entre colchetes [assim] é texto da tela: traduza e mantenha os colchetes.
-5. Marcar alerta=true só quando houver dúvida real de sentido (A e B dizem coisas diferentes e você não tem certeza, gíria/trocadilho intraduzível, nome ambíguo). Explique em 'nota' (curta). Sem alerta, deixe nota vazia.
+5. Marcar alerta=true só quando houver dúvida real de sentido (A e B dizem coisas diferentes e você não tem certeza, gíria/trocadilho intraduzível, nome ambíguo). Explique em 'nota' (curta). Sem alerta, não inclua 'nota'.
+Exemplo do formato: {"revisoes": [{"id": 7, "escolha": "B", "alerta": false}, {"id": 8, "escolha": "fusao", "alerta": false, "texto": "Legenda final"}]}
 Devolva uma revisão para cada id.
 ```
 
@@ -95,11 +96,12 @@ For each line you receive: the Korean original (KO, the main source), the Englis
 Your task:
 1. Check A and B against KO. KO's meaning rules; use EN to settle doubts. Sometimes KO is empty or incomplete (it came from automatic transcription and may have recognition errors); in that case, rely on EN and B.
 2. Decide:
-   - choice 'A' or 'B' when that version is already correct and natural EXACTLY as it is. In that case leave 'texto' EMPTY: don't repeat the subtitle.
+   - choice 'A' or 'B' when that version is already correct and natural EXACTLY as it is. In that case DON'T include the 'texto' field (or leave it EMPTY): don't repeat the subtitle.
    - choice 'fusao' (merge parts of A and B) or 'nova' (rewrite) when anything needs to change, however small. In that case write the final subtitle in 'texto'.
 3. Apply the glossary, make it sound natural to Brazilians and respect each line's character limit (max_caracteres).
 4. Text in brackets [like this] is on-screen text: translate it and keep the brackets.
-5. Set alerta=true only when there is a genuine meaning doubt (A and B say different things and you're not sure, untranslatable slang/pun, ambiguous name). Explain in 'nota' (short). Without a flag, leave nota empty.
+5. Set alerta=true only when there is a genuine meaning doubt (A and B say different things and you're not sure, untranslatable slang/pun, ambiguous name). Explain in 'nota' (short). Without a flag, don't include 'nota'.
+Format example: {"revisoes": [{"id": 7, "escolha": "B", "alerta": false}, {"id": 8, "escolha": "fusao", "alerta": false, "texto": "Final subtitle"}]}
 Return one review for each id.
 ```
 

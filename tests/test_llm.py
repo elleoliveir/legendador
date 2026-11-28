@@ -115,6 +115,8 @@ def test_schema_estrito_fecha_objetos_e_exige_tudo():
     item = e["properties"]["itens"]["items"]
     assert e["additionalProperties"] is False and item["additionalProperties"] is False
     assert item["required"] == ["id", "nota"]
+    assert item["properties"]["nota"]["type"] == ["string", "null"]       # opcional vira anulável
+    assert item["properties"]["id"]["type"] == "integer"
     assert "additionalProperties" not in schema          # não altera o original
 
 

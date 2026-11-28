@@ -63,12 +63,20 @@ def _segundos(valor):
 
 def schema_estrito(schema):
     """Versão "strict" do schema (exigida por OpenAI/Groq/Mistral no modo json_schema):
-    todo objeto com additionalProperties=false e todas as propriedades obrigatórias."""
+    todo objeto com additionalProperties=false e todas as propriedades obrigatórias. Campos que
+    eram opcionais passam a aceitar null, que é como o modo estrito representa "pode faltar"."""
     if isinstance(schema, dict):
         novo = {k: schema_estrito(v) for k, v in schema.items()}
         if novo.get("type") == "object" and "properties" in novo:
+            obrigatorios = set(schema.get("required", list(novo["properties"])))
+            props = {}
+            for nome, p in novo["properties"].items():
+                if nome not in obrigatorios and isinstance(p.get("type"), str):
+                    p = {**p, "type": [p["type"], "null"]}
+                props[nome] = p
+            novo["properties"] = props
             novo["additionalProperties"] = False
-            novo["required"] = list(novo["properties"])
+            novo["required"] = list(props)
         return novo
     if isinstance(schema, list):
         return [schema_estrito(x) for x in schema]

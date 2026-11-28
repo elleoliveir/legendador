@@ -43,6 +43,29 @@ SCHEMA_REVISAO = {
     "required": ["revisoes"],
 }
 
+# Modo econômico: 'texto' e 'nota' são opcionais no schema. Com eles obrigatórios, modelos pequenos
+# (qwen3:8b) preenchiam o texto de qualquer jeito, e a economia de saída quase não acontecia.
+SCHEMA_REVISAO_ECONOMICO = {
+    "type": "object",
+    "properties": {
+        "revisoes": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "integer"},
+                    "escolha": {"type": "string", "enum": ["A", "B", "fusao", "nova"]},
+                    "alerta": {"type": "boolean"},
+                    "texto": {"type": "string"},
+                    "nota": {"type": "string"},
+                },
+                "required": ["id", "escolha", "alerta"],
+            },
+        }
+    },
+    "required": ["revisoes"],
+}
+
 
 # ----------------------------------------------------------------- glossário
 
@@ -204,6 +227,9 @@ def limite_caracteres(fala, qa_cfg):
     return max(12, min(teto, int(qa_cfg["max_cps"] * dur)))
 
 
+# Muda sempre que o prompt ou o schema do revisor mudar: invalida medições antigas da comparação.
+VERSAO_REVISOR = 3
+
 SISTEMA_REVISOR_COMPLETO = (
     "Você é revisor(a) sênior de legendas em português do Brasil, fluente em coreano e inglês.\n"
     "Para cada fala você recebe: o original em coreano (KO, fonte principal), a legenda em inglês "
@@ -237,7 +263,7 @@ SISTEMA_REVISOR_ECONOMICO = (
     "nesse caso, apoie-se no EN e em B.\n"
     "2. Decidir:\n"
     "   - escolha 'A' ou 'B' quando essa versão já está certa e natural EXATAMENTE como está. "
-    "Nesse caso deixe 'texto' VAZIO: não repita a legenda.\n"
+    "Nesse caso NÃO inclua o campo 'texto' (ou deixe-o VAZIO): não repita a legenda.\n"
     "   - escolha 'fusao' (juntar partes de A e B) ou 'nova' (reescrever) quando precisar mudar "
     "qualquer coisa, por menor que seja. Nesse caso escreva a legenda final em 'texto'.\n"
     "3. Aplicar o glossário, deixar natural para brasileiro e respeitar o limite de caracteres de "
@@ -245,7 +271,9 @@ SISTEMA_REVISOR_ECONOMICO = (
     "4. Texto entre colchetes [assim] é texto da tela: traduza e mantenha os colchetes.\n"
     "5. Marcar alerta=true só quando houver dúvida real de sentido (A e B dizem coisas diferentes e "
     "você não tem certeza, gíria/trocadilho intraduzível, nome ambíguo). Explique em 'nota' "
-    "(curta). Sem alerta, deixe nota vazia.\n"
+    "(curta). Sem alerta, não inclua 'nota'.\n"
+    "Exemplo do formato: {\"revisoes\": [{\"id\": 7, \"escolha\": \"B\", \"alerta\": false}, "
+    "{\"id\": 8, \"escolha\": \"fusao\", \"alerta\": false, \"texto\": \"Legenda final\"}]}\n"
     "Devolva uma revisão para cada id."
 )
 
@@ -316,7 +344,8 @@ def revisor(cliente, falas, glossario, estado, salvar, qa_cfg, tamanho_lote=40,
             partes.append("GLOSSÁRIO\n" + g)
         partes.append("FALAS (em ordem; use as vizinhas como contexto):\n" +
                       json.dumps(itens, ensure_ascii=False, indent=0))
-        resp = cliente.gerar_json(sistema, "\n\n".join(partes), SCHEMA_REVISAO)
+        resp = cliente.gerar_json(sistema, "\n\n".join(partes),
+                                  SCHEMA_REVISAO_ECONOMICO if economico else SCHEMA_REVISAO)
         validos = {f["id"] for f in lote}
         saida = {}
         for r in resp.get("revisoes", []):
@@ -324,6 +353,8 @@ def revisor(cliente, falas, glossario, estado, salvar, qa_cfg, tamanho_lote=40,
             if fid not in validos:
                 continue
             texto, escolha = (r.get("texto") or "").strip(), r.get("escolha", "")
+            if texto.strip("'\" ").upper() in ("A", "B"):     # o modelo escreveu a letra no lugar do texto
+                escolha, texto = texto.strip("'\" ").upper(), ""
             if economico and not texto and escolha in ("A", "B"):
                 # A/B sem mudança: o código recupera o texto escolhido (cai para o outro se vazio)
                 principal, outro = (trad_a, trad_b) if escolha == "A" else (trad_b, trad_a)

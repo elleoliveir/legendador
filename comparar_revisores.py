@@ -85,7 +85,7 @@ def _assinatura_entradas(falas, base_estado, rev_cfg=None):
     """Identifica entradas e modo de revisão; se mudarem (ex.: --refazer a), a revisão salva não vale."""
     dados = json.dumps([[f["id"], f["ko"], f["en"], f.get("tela", "")] for f in falas] +
                        [base_estado.get("traducao_ko", {}), base_estado.get("traducao_en", {}),
-                        base_estado.get("traducao_tela", {}), rev_cfg or {}],
+                        base_estado.get("traducao_tela", {}), rev_cfg or {}, agentes.VERSAO_REVISOR],
                        ensure_ascii=False, sort_keys=True)
     return hashlib.sha256(dados.encode("utf-8")).hexdigest()[:16]
 

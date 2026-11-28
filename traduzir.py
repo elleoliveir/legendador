@@ -126,6 +126,8 @@ def main():
     ap.add_argument("--glossario", default=str(RAIZ / "glossario.yaml"))
     ap.add_argument("--refazer", nargs="+", choices=["a", "b", "revisao", "tudo"],
                     help="descarta o progresso salvo dessas etapas e refaz")
+    ap.add_argument("--sem-revisor", action="store_true",
+                    help="só gera as traduções A e B (não gasta cota de API; útil antes de comparar_revisores.py)")
     ap.add_argument("--checar", action="store_true", help="só testa a conexão com os modelos")
     ap.add_argument("--listar-gemini", action="store_true", help="lista os modelos Gemini da sua chave")
     args = ap.parse_args()
@@ -206,6 +208,11 @@ def main():
         agentes.tradutor(criar_cliente(c), "en", falas, glossario, estado, salvar,
                          tamanho_lote=c.get("tamanho_lote", 20))
     tempos["tradutor B"] = time.time() - t
+
+    if args.sem_revisor:
+        print("\nTraduções A e B prontas (revisor pulado). Próximo passo: "
+              f"python comparar_revisores.py --nome {nome}")
+        return
 
     # 4. Revisor
     t = time.time()

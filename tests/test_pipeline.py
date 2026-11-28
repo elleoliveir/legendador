@@ -73,3 +73,11 @@ def test_comparacao_retoma_depois_que_a_cota_acaba(projeto):
     assert feitas[0] == 2 and feitas == sorted(feitas) and feitas[-1] == total   # nunca recomeça do zero
     m = json.loads((pasta / "metricas.json").read_text(encoding="utf-8"))
     assert m["sessoes"] == len(feitas) and m["requisicoes"] >= total
+
+
+def test_sem_revisor_gera_so_as_traducoes(projeto):
+    saida = rodar(projeto, "traduzir.py", "--ko", "exemplos/demo.ko.srt", "--en", "exemplos/demo.en.srt",
+                  "--sem-revisor")
+    assert "revisor pulado" in saida
+    estado = json.loads((projeto / "trabalho" / "demo" / "estado.json").read_text(encoding="utf-8"))
+    assert estado["traducao_ko"] and estado["traducao_en"] and "revisao" not in estado

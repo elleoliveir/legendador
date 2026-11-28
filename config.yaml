@@ -1,0 +1,152 @@
+# Configuração do tradutor de legendas
+# Pensado para: RTX 3050 (4 GB de VRAM) + 16 GB de RAM.
+
+# De qual legenda vêm os tempos finais: "ko" ou "en".
+# Normalmente a coreana acompanha melhor a fala original.
+legenda_base: en
+
+# Tradutor A: coreano → português (roda no seu notebook pelo Ollama)
+tradutor_ko:
+  provedor: ollama
+  modelo: qwen3:4b          # cabe inteiro na GPU. Mais qualidade (mais lento): qwen3:8b
+  num_ctx: 4096             # tamanho do contexto; 4096 economiza memória
+  temperatura: 0.3
+  tamanho_lote: 20          # falas por chamada
+
+# Tradutor B: inglês → português
+tradutor_en:
+  provedor: ollama
+  modelo: qwen3:4b
+  num_ctx: 4096
+  temperatura: 0.3
+  tamanho_lote: 20
+
+# Revisor: compara KO, EN, A e B e decide a versão final.
+# Principal: Mistral (camada gratuita bem maior que a do Gemini). Se a cota dele acabar,
+# o script passa sozinho para a reserva (Gemini).
+revisor:
+  ativo: true
+  provedor: openai                 # qualquer API no formato OpenAI
+  url: https://api.mistral.ai/v1
+  chave: MISTRAL_API_KEY           # nome da variável no arquivo .env
+  modelo: mistral-large-latest     # se não existir no seu plano, o --checar lista as opções
+  temperatura: 0.2
+  tamanho_lote: 60
+  tamanho_lote_encurtar: 60
+  pausa_entre_chamadas: 2          # a camada gratuita aceita ~1 requisição por segundo
+  reserva:
+    provedor: gemini
+    modelo: gemini-3.8-flash
+    modelos_reserva: [gemini-3.7-flash, gemini-3.6-flash, gemini-3.5-flash, gemini-2.5-flash]
+    temperatura: 0.2
+    pausa_entre_chamadas: 4
+    raciocinio: low
+
+  # --- Alternativa: Groq (gratuito e rápido; o cliente controla o limite de tokens/min) ---
+  # provedor: openai
+  # url: https://api.groq.com/openai/v1
+  # chave: GROQ_API_KEY
+  # modelo: openai/gpt-oss-120b
+  # tamanho_lote: 25
+  # pausa_entre_chamadas: 2
+  # limite_tokens_minuto: 8000
+  # limite_tokens_dia: 200000
+  # raciocinio: low
+  # --- Alternativa: 100% local (sem cota nenhuma, mais lento e menos preciso) ---
+  # provedor: ollama
+  # modelo: qwen3:8b
+  # num_ctx: 8192
+  # tamanho_lote: 20
+
+# Checagem automática (sem IA)
+qa:
+  max_linhas: 2
+  max_caracteres_linha: 42
+  max_cps: 17                # caracteres por segundo (velocidade de leitura)
+  encurtar_automatico: true  # manda falas longas demais de volta para o revisor encurtar
+  corrigir_sobreposicao: true
+
+# Vídeo
+video:
+  modo: soft                 # soft = faixa de legenda no MKV | hard = gravada na imagem | nenhum
+  encoder: h264_nvenc        # usa a placa NVIDIA no hardsub; se falhar, cai para libx264 (CPU)
+  estilo: "FontName=Arial,FontSize=22,Outline=2,Shadow=0,MarginV=24"
+
+# Transcrição (gerador de legendas a partir do áudio) — usado por transcrever.py
+transcricao:
+  idioma: ko                 # idioma falado: ko, en, pt... ou auto
+  modelo: large-v3-turbo     # cabe nos 4 GB da RTX 3050. Mais leve: small / medium
+  dispositivo: auto          # auto = tenta a GPU e cai para a CPU
+  precisao: auto             # auto = int8_float16 na GPU, int8 na CPU
+  beam_size: 5
+  dicas: ""                  # nomes próprios do vídeo ajudam o Whisper (ou use --dicas)
+  corrigir: false            # true = passa pelo agente corretor (usa o modelo do revisor)
+  limiar_confianca: 0.4      # abaixo disso a legenda vai para a lista de "conferir" no relatório
+  # Detector de voz (corta música e silêncio antes do Whisper)
+  vad_silencio_min_ms: 400
+  vad_margem_ms: 200
+  silencio_alucinacao_s: 2.0
+  # Como as palavras viram legendas
+  pausa_corte_ms: 600        # pausa na fala que força uma legenda nova
+  duracao_max_ms: 6000
+  duracao_min_ms: 1000
+  folga_fim_ms: 250          # a legenda fica um pouquinho na tela depois da fala
+  intervalo_min_ms: 80
+  min_caracteres_para_cortar_na_pontuacao: 8
+
+# Comparação de revisores (comparar_revisores.py): mesmos dados, revisores diferentes.
+# Ajustes por provedor (todos no mesmo patamar):
+#   - saída estruturada: schema nativo da API (Gemini, Ollama) ou json_schema estrito
+#     (Mistral, Groq), com recuo automático para formatos mais simples se a API recusar;
+#   - raciocínio: "low" onde o modelo tem (Groq gpt-oss, Gemini 3.x); desligado no qwen3 local;
+#     o Mistral Large não é um modelo de raciocínio.
+# Preços em US$ por milhão de tokens (camada paga), usados só para estimar "custo se fosse pago".
+# Conferidos em nov/2026 — confira de novo antes de publicar:
+#   Mistral Large 4 (mistral-large-latest): 1,36 / 4,18  (docs.mistral.ai)
+#   Groq gpt-oss-120b: 0,15 / 0,60                       (console.groq.com/docs)
+#   Gemini 3.8 Flash: 0,75 / 3,75 (promocional até 31/12/2026; dobra em 2027)
+comparacao:
+  provedores:
+    mistral:
+      provedor: openai
+      url: https://api.mistral.ai/v1
+      chave: MISTRAL_API_KEY
+      modelo: mistral-large-latest
+      temperatura: 0.2
+      tamanho_lote: 60
+      tamanho_lote_encurtar: 60
+      pausa_entre_chamadas: 2
+      preco_entrada: 1.36
+      preco_saida: 4.18
+    groq:
+      provedor: openai
+      url: https://api.groq.com/openai/v1
+      chave: GROQ_API_KEY
+      modelo: openai/gpt-oss-120b
+      temperatura: 0.2
+      tamanho_lote: 25
+      tamanho_lote_encurtar: 25
+      pausa_entre_chamadas: 2
+      limite_tokens_minuto: 8000     # camada gratuita
+      limite_tokens_dia: 200000
+      raciocinio: low                # menos tokens de raciocínio = cabe mais no limite
+      preco_entrada: 0.15
+      preco_saida: 0.60
+    gemini:
+      provedor: gemini
+      modelo: gemini-3.8-flash
+      temperatura: 0.2
+      tamanho_lote: 80
+      tamanho_lote_encurtar: 60
+      pausa_entre_chamadas: 4
+      raciocinio: low                # mesmo nível da Groq, para a comparação ser justa
+      preco_entrada: 0.75
+      preco_saida: 3.75
+    ollama:
+      provedor: ollama               # 100% local: sem cota, sem custo de API
+      modelo: qwen3:8b               # rode antes: ollama pull qwen3:8b
+      num_ctx: 8192
+      temperatura: 0.2
+      tamanho_lote: 20
+      tamanho_lote_encurtar: 20
+      local: true

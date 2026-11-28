@@ -1,0 +1,28 @@
+# segredos
+.env
+
+# ambiente
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# mídia e dados de trabalho (conteúdo de terceiros não vai para o repositório)
+entrada/*
+!entrada/.gitkeep
+saida/*
+!saida/.gitkeep
+trabalho/
+
+# resultados: só as métricas e a tabela são públicas
+resultados/**/estado.json
+resultados/**/*.srt
+resultados/**/avaliacao_cega.csv
+resultados/**/avaliacao_cega.chave.json
+
+# coisas do Windows/editor
+Thumbs.db
+desktop.ini
+.vscode/
+*.zip

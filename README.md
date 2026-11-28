@@ -1,0 +1,192 @@
+<div align="center">
+
+# 🎬 Legendador
+
+**Agentes de IA que transcrevem e traduzem legendas de vídeos (coreano/inglês → português do Brasil) com dupla checagem, mantendo a sincronia com a fala.**
+
+[![CI](https://github.com/elleoliveir/legendador/actions/workflows/ci.yml/badge.svg)](https://github.com/elleoliveir/legendador/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.10%2B-blue)
+![Licença](https://img.shields.io/badge/licen%C3%A7a-MIT-green)
+![Roda local](https://img.shields.io/badge/GPU-RTX%203050%204%20GB-76b900)
+
+</div>
+
+---
+
+## O problema
+
+Fãs brasileiros de conteúdo coreano dependem de legendas automáticas ruins (dessincronizadas, com tradução literal) ou de voluntários que levam dias para traduzir um vídeo. Tradução automática direta do coreano erra nuance; a legenda oficial em inglês às vezes simplifica. Nenhuma das duas sozinha é confiável.
+
+## A solução
+
+Um pipeline que **traduz duas vezes por caminhos independentes** (coreano → português e inglês → português) e coloca um **agente revisor** para comparar as duas versões com o original, escolher, fundir ou corrigir, e marcar o que precisa de olho humano. Tudo isso **sem mexer na minutagem**: os tempos vêm de uma legenda humana ou do tempo de cada palavra detectado pelo Whisper.
+
+```mermaid
+flowchart LR
+    V[🎞️ Vídeo] -->|ffmpeg| AU[Áudio 16 kHz]
+    AU -->|Whisper large-v3-turbo<br/>+ detector de voz| KO[Coreano<br/>com tempo por palavra]
+    EN[Legenda oficial<br/>em inglês] --> AL
+    KO --> AL{{Alinhamento<br/>palavra → fala}}
+    AL --> TA[Tradutor A<br/>KO → PT<br/>qwen3:4b local]
+    AL --> TB[Tradutor B<br/>EN → PT<br/>qwen3:4b local]
+    TA --> RV[Revisor<br/>Mistral · Groq · Gemini]
+    TB --> RV
+    GL[(Glossário)] -.-> TA & TB & RV
+    RV --> QA{{Checagem<br/>42 car/linha · 17 car/s}}
+    QA -->|fora do padrão| EC[Encurtador]
+    EC --> QA
+    QA --> SRT[📄 .srt PT-BR]
+    QA --> REL[📋 Relatório<br/>alertas p/ revisão humana]
+    SRT -->|ffmpeg| MKV[🎬 MKV / MP4]
+```
+
+## Destaques
+
+- **Dupla checagem real:** duas traduções independentes + um revisor que vê o original. Divergências viram alertas no relatório, em vez de erros silenciosos.
+- **Sincronia por palavra:** o Whisper marca o tempo de cada palavra; o detector de voz corta música e silêncio (onde o Whisper costuma inventar texto); as legendas são cortadas nas pausas reais.
+- **Custo zero, hardware modesto:** tradutores rodam localmente num notebook com RTX 3050 de 4 GB; o revisor usa camadas gratuitas de API, com **troca automática de provedor** quando uma cota acaba.
+- **Robusto a limites de API:** controle de ritmo por tokens/minuto (lendo os cabeçalhos `x-ratelimit-*`), divisão automática de lotes grandes demais, espera inteligente em limites diários móveis e progresso salvo a cada lote — dá para interromper e continuar.
+- **Saída estruturada e validada:** todos os agentes respondem em JSON com schema; IDs que faltam são pedidos de novo; um corretor que reescreve demais é ignorado.
+- **Padrão de legenda profissional:** máx. 2 linhas × 42 caracteres e 17 caracteres por segundo; o que estoura volta para o agente encurtar.
+
+## Comparação de revisores
+
+O revisor é a etapa que mais pesa na qualidade e a única que depende de API externa. O script [`comparar_revisores.py`](comparar_revisores.py) roda **Mistral, Groq, Gemini e um modelo local (Ollama)** sobre exatamente as mesmas entradas e o mesmo prompt, e mede tempo, tokens, custo e qualidade (automática + avaliação humana cega).
+
+Cada provedor usa os recursos da própria API no mesmo patamar: saída estruturada com schema validado pela API (nativo no Gemini e no Ollama, `json_schema` estrito na Mistral e na Groq, com recuo automático se o modelo não aceitar) e raciocínio no nível baixo onde o modelo tem (gpt-oss na Groq, Gemini 3.x).
+
+<!-- RESULTADOS:INICIO -->
+_Resultados em andamento — a tabela é gerada automaticamente por `python comparar_revisores.py --nome <episódio> --avaliar --readme`._
+<!-- RESULTADOS:FIM -->
+
+**Como a qualidade é medida**
+
+| Métrica | O que diz |
+|---|---|
+| Dentro do padrão | % de falas com ≤ 2 linhas de 42 caracteres e ≤ 17 car/s depois do encurtador |
+| Alertas | quantas falas o revisor marcou como dúvida real de sentido |
+| Aderência ao glossário | % das ocorrências de termos do glossário traduzidas como combinado |
+| Nota humana (1–5) | avaliação **cega**: as versões aparecem embaralhadas, sem o nome do revisor, numa amostra que prioriza falas em que os revisores discordam |
+
+## Documentação
+
+| Arquivo | Conteúdo |
+|---|---|
+| [`PASSO_A_PASSO.md`](PASSO_A_PASSO.md) | instalação no Windows do zero, uso e os problemas reais que apareceram (com solução) |
+| [`DECISOES.md`](DECISOES.md) | cada decisão de projeto: o problema, a escolha e o que foi descartado |
+| [`PROMPTS.md`](PROMPTS.md) | o texto exato que cada agente recebe, capturado do código |
+
+## Instalação
+
+Testado no Windows com Python 3.14, RTX 3050 (4 GB) e 16 GB de RAM.
+
+```powershell
+git clone https://github.com/elleoliveir/legendador.git
+cd legendador
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12==9.*"   # Whisper na GPU (opcional)
+
+winget install Ollama.Ollama Gyan.FFmpeg
+ollama pull qwen3:4b
+```
+
+Copie `.env.exemplo` para `.env` e preencha as chaves que for usar (todas têm camada gratuita):
+
+| Variável | Onde criar |
+|---|---|
+| `MISTRAL_API_KEY` | https://console.mistral.ai/api-keys |
+| `GROQ_API_KEY` | https://console.groq.com/keys |
+| `GEMINI_API_KEY` | https://aistudio.google.com/apikey |
+
+```powershell
+python traduzir.py --checar              # testa modelos do pipeline, chaves e ffmpeg
+python comparar_revisores.py --checar    # testa os quatro revisores da comparação
+```
+
+## Uso
+
+**Vídeo sem legenda nenhuma** — gera o coreano do áudio, traduz e coloca a faixa PT-BR no MKV:
+
+```powershell
+python transcrever.py --video entrada\ep01.mkv --idioma ko --dicas "Jisoo, BLACKPINK" --traduzir --modo soft
+```
+
+**Vídeo com legenda oficial em inglês** (o caso mais comum) — o inglês dá os tempos, o coreano do Whisper entra como segunda fonte:
+
+```powershell
+python transcrever.py --video entrada\ep01.mkv --idioma ko
+python traduzir.py --ko saida\ep01.ko.srt --en entrada\ep01.en.srt --video entrada\ep01.mkv --modo soft
+```
+
+**Saída** (`saida/`): `ep01.pt-BR.srt`, `ep01.relatorio.md` (alertas, falas encurtadas, o que ainda estoura) e o vídeo com a legenda.
+
+| Opção | Efeito |
+|---|---|
+| `--modo soft` | legenda como faixa no MKV (instantâneo, sem perda) |
+| `--modo hard` | legenda gravada na imagem (MP4, encoder NVENC com fallback para CPU) |
+| `--refazer a\|b\|revisao\|tudo` | descarta o progresso salvo de uma etapa |
+| `--glossario arquivo.yaml` | glossário específico de uma série |
+
+Para baixar vídeo e legendas, use o [yt-dlp](https://github.com/yt-dlp/yt-dlp) — e só conteúdo que você tem direito de baixar.
+
+## Decisões de engenharia
+
+Resumo abaixo; o raciocínio completo está em [`DECISOES.md`](DECISOES.md).
+
+| Decisão | Por quê |
+|---|---|
+| Tradutores locais (`qwen3:4b`) + revisor via API | Tradução é o grosso dos tokens (2× o episódio); revisar exige mais inteligência, mas é uma passada só. Local onde é volumoso, API onde é crítico. |
+| Modelos rodam **um de cada vez** | 4 GB de VRAM não comportam dois modelos carregados. |
+| Áudio extraído pelo ffmpeg, não pelo leitor do faster-whisper | Versões novas do PyAV quebraram a compatibilidade (`metadata_errors`); o ffmpeg já é dependência e não muda de API. |
+| Alinhamento por palavra, não por legenda | Whisper e legenda oficial cortam as falas em lugares diferentes; casar legenda com legenda deixava metade das falas inglesas sem o coreano correspondente (208 → 123 falas vazias no teste, quase todas texto de tela). |
+| Controle de ritmo por tokens/minuto | A camada gratuita da Groq limita 8 mil tokens/min; em vez de errar e esperar, o cliente estima o tamanho do pedido, acompanha uma janela de 60 s e os cabeçalhos da API, e divide lotes que nunca caberiam. |
+| Reserva automática entre provedores | Cotas gratuitas acabam no meio do episódio; o progresso é salvo por lote e o revisor continua em outro provedor. |
+| Schema validado pela API em todos os provedores | Sem isso, o modelo às vezes devolve JSON fora do formato e o pedido é repetido, gastando tempo e cota. Onde a API não aceita, o cliente recua sozinho para um formato mais simples. |
+| Raciocínio "low" igual para todos | Modelos que "pensam" cobram esse pensamento como saída; deixar um no padrão e outro no mínimo distorceria custo e tempo da comparação. |
+| Avaliação humana cega | Métricas automáticas não medem naturalidade; notas sem saber qual modelo produziu cada versão evitam viés. |
+
+## Estrutura
+
+```
+traduzir.py              pipeline de tradução (alinhamento → tradutores → revisor → checagem → vídeo)
+transcrever.py           legenda a partir do áudio (Whisper)
+comparar_revisores.py    benchmark de revisores: custo, tempo, qualidade, avaliação cega
+config.yaml              modelos, limites, provedores e preços
+glossario.yaml           regras de adaptação (honoríficos, tom, termos)
+nucleo/
+  alinhar.py             casa falas KO/EN por tempo (legenda ou palavra)
+  agentes.py             prompts e execução em lotes com retomada
+  llm.py                 clientes Ollama, Gemini, OpenAI-compatível; ritmo, uso e reserva
+  qa.py                  quebra de linha, velocidade de leitura, sobreposição
+  transcricao.py         Whisper, limpeza de alucinações, corte por pausa
+  video.py               softsub/hardsub com ffmpeg
+  simulado.py            modelo falso para testes
+tests/                   pytest (roda sem GPU, sem rede e sem chaves)
+exemplos/                legendas sintéticas para testes e demonstração
+```
+
+## Testes
+
+```powershell
+pip install -r requirements-dev.txt
+pytest
+ruff check .
+```
+
+Os testes usam um modelo simulado e legendas sintéticas: rodam em segundos, sem GPU, sem internet e sem chaves. O CI roda lint e testes em Python 3.11–3.13 a cada push.
+
+## Limitações conhecidas
+
+- Trechos de música (aberturas, K-pop) e falas sobrepostas ainda pedem revisão manual.
+- O coreano do Whisper tem erros de reconhecimento em interjeições curtas; por isso ele é uma das fontes, não a única.
+- As camadas gratuitas mudam com frequência; os limites no `config.yaml` refletem novembro de 2026.
+
+## Uso responsável
+
+Este projeto produz **arquivos de legenda**. Baixe e use apenas conteúdo que você tem direito de usar e não redistribua vídeos de terceiros. Nenhum vídeo ou legenda de terceiros faz parte deste repositório.
+
+## Licença
+
+[MIT](LICENSE) © 2026 Adryele Oliveira

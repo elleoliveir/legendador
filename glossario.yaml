@@ -1,0 +1,32 @@
+# Glossário de adaptação — vale para todos os episódios.
+# Edite à vontade. Os três agentes recebem este conteúdo.
+# Em "termos", só entram no prompt os que aparecem nas falas do lote (economiza contexto).
+# Cuidado com termos coreanos curtos: '형' (hyung) aparece dentro de '형사' (detetive), por isso ficou de fora.
+
+regras:
+  - "Manter os honoríficos oppa, unnie, hyung, noona e sunbae sem traduzir (ex.: 'Oppa, espera!')."
+  - "Sufixos -ssi, -nim e -ah/-ya depois de nomes: omitir, a não ser que mudem o sentido da cena."
+  - "Tratamento formal (jondaetmal) entre desconhecidos ou com chefes: usar 'o senhor'/'a senhora' só quando a formalidade for importante; no resto, 'você'."
+  - "Comidas e lugares típicos sem equivalente (tteokbokki, soju, PC bang): manter o nome original."
+  - "Palavrões: traduzir com a mesma intensidade, sem suavizar nem exagerar."
+  - "Usar português do Brasil coloquial: 'pra', 'tá', 'a gente' são bem-vindos em falas informais."
+
+# Grafia fixa de nomes de personagens (preencha por série)
+nomes: [Kim Ji-soo, Kim Jen-nie, Park Chae-yeong, Kim Ji-won, Park Seo-jun, Lee Min-ho, Song Hye-kyo, Jung Hae-in]
+#  - Kim Ji-won
+#  - Park Seo-jun
+
+# Termos com tradução obrigatória (original → português).
+# A chave pode estar em coreano ou em inglês.
+termos:
+  오빠: oppa
+  언니: unnie
+  누나: noona
+  선배: sunbae
+  후배: calouro(a) / mais novo(a) na empresa
+  아이고: "ai, ai / nossa"
+  대박: "que demais / caramba"
+  화이팅: "força! / vai com tudo!"
+  fighting: "força! / vai com tudo!"
+  sunbae: sunbae
+  oppa: oppa

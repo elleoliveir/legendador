@@ -1,0 +1,385 @@
+#!/usr/bin/env python3
+"""Compara revisores (Mistral, Groq, Gemini...) no mesmo episódio: custo, tempo e resultado.
+
+Todos recebem exatamente as mesmas entradas (KO, EN, tradução A e tradução B já prontas
+em trabalho/<nome>/estado.json), então a diferença vem só do revisor.
+
+Fluxo:
+  1. python traduzir.py ...                         (gera as traduções A e B)
+  2. python comparar_revisores.py --nome EP         (roda cada revisor e mede)
+  3. preencha resultados/EP/avaliacao_cega.csv      (notas 1 a 5, sem saber quem é quem)
+  4. python comparar_revisores.py --nome EP --avaliar --readme
+"""
+import argparse
+import csv
+import json
+import random
+import sys
+import time
+from pathlib import Path
+
+import pysubs2
+
+from nucleo import agentes, qa
+from nucleo.llm import criar_cliente
+from nucleo.util import carregar_env
+
+RAIZ = Path(__file__).resolve().parent
+sys.path.insert(0, str(RAIZ))
+from traduzir import ler_yaml, ms  # noqa: E402
+
+MARCA_INI = "<!-- RESULTADOS:INICIO -->"
+MARCA_FIM = "<!-- RESULTADOS:FIM -->"
+
+
+# ------------------------------------------------------------- métricas
+
+def aderencia_glossario(falas, textos, glossario):
+    """% de ocorrências de termos do glossário (no KO/EN) cuja tradução aparece na legenda."""
+    termos = (glossario or {}).get("termos") or {}
+    total = acertos = 0
+    for f in falas:
+        origem = f"{f['ko']} {f['en']}".lower()
+        final = textos.get(str(f["id"]), "").lower()
+        for k, v in termos.items():
+            if str(k).lower() in origem:
+                total += 1
+                alternativas = [a.strip().lower() for a in str(v).replace("(", "").replace(")", "").split("/")]
+                if any(a and a.split()[0] in final for a in alternativas):
+                    acertos += 1
+    return (acertos / total * 100) if total else None
+
+
+def medir_qualidade(falas, revisao, qa_cfg, glossario, problemas_antes):
+    textos = {fid: r["texto"] for fid, r in revisao.items()}
+    _, problemas = qa.checar(falas, textos, qa_cfg)
+    escolhas = {}
+    for r in revisao.values():
+        escolhas[r.get("escolha", "?")] = escolhas.get(r.get("escolha", "?"), 0) + 1
+    n = len(falas)
+    return {
+        "falas": n,
+        "cobertura_pct": sum(1 for f in falas if textos.get(str(f["id"]))) / n * 100,
+        "dentro_padrao_antes_pct": (n - problemas_antes) / n * 100,
+        "dentro_padrao_pct": (n - len(problemas)) / n * 100,
+        "alertas": sum(1 for r in revisao.values() if r.get("alerta")),
+        "encurtadas": sum(1 for r in revisao.values() if "texto_antes_de_encurtar" in r),
+        "escolhas": escolhas,
+        "aderencia_glossario_pct": aderencia_glossario(falas, textos, glossario),
+    }
+
+
+def custo(uso, cfg):
+    pe, ps = cfg.get("preco_entrada"), cfg.get("preco_saida")
+    if pe is None or ps is None:
+        return None
+    return uso["tokens_entrada"] / 1e6 * pe + uso["tokens_saida"] / 1e6 * ps
+
+
+# -------------------------------------------------------------- execução
+
+def rodar_revisor(nome_prov, pcfg, falas, base_estado, glossario, qa_cfg, pasta, refazer):
+    pasta_p = pasta / nome_prov
+    pasta_p.mkdir(parents=True, exist_ok=True)
+    arq_estado = pasta_p / "estado.json"
+    arq_metricas = pasta_p / "metricas.json"
+    if arq_metricas.exists() and not refazer:
+        print(f"  {nome_prov}: já medido (use --refazer {nome_prov} para medir de novo).")
+        return json.loads(arq_metricas.read_text(encoding="utf-8"))
+
+    estado = {"traducao_ko": base_estado.get("traducao_ko", {}),
+              "traducao_en": base_estado.get("traducao_en", {})}
+
+    def salvar():
+        arq_estado.write_text(json.dumps(estado, ensure_ascii=False, indent=1), encoding="utf-8")
+
+    cfg_limpo = {k: v for k, v in pcfg.items() if k != "reserva"}  # comparação pura, sem reserva
+    cliente = criar_cliente(cfg_limpo)
+    print(f"\n== {nome_prov} ({cliente.nome()}) ==")
+    t0 = time.time()
+    agentes.revisor(cliente, falas, glossario, estado, salvar, qa_cfg,
+                    tamanho_lote=pcfg.get("tamanho_lote", 40))
+    t_revisao = time.time() - t0
+
+    textos = {fid: r["texto"] for fid, r in estado["revisao"].items()}
+    _, problemas = qa.checar(falas, textos, qa_cfg)
+    problemas_antes = len(problemas)
+    longas = [f for f in falas if str(f["id"]) in problemas and textos.get(str(f["id"]))]
+    if longas:
+        agentes.encurtar(cliente, longas, estado, salvar, qa_cfg, glossario,
+                         tamanho_lote=pcfg.get("tamanho_lote_encurtar", 25))
+    t_total = time.time() - t0
+    salvar()
+
+    uso = cliente.uso
+    duracao_min = max(f["fim"] for f in falas) / 60000
+    c = custo(uso, pcfg)
+    metricas = {
+        "provedor": nome_prov,
+        "modelo": ", ".join(uso["modelos"]) or pcfg.get("modelo"),
+        "formato_saida": getattr(cliente, "formato", "schema nativo"),
+        "raciocinio": pcfg.get("raciocinio") or ("desligado" if pcfg.get("provedor") == "ollama" else "—"),
+        "local": bool(pcfg.get("local")),
+        "tempo_total_s": round(t_total, 1),
+        "tempo_revisao_s": round(t_revisao, 1),
+        "espera_limites_s": round(uso["espera_s"], 1),
+        "requisicoes": uso["requisicoes"],
+        "falhas": uso["falhas"],
+        "tokens_entrada": uso["tokens_entrada"],
+        "tokens_saida": uso["tokens_saida"],
+        "custo_real_usd": 0.0 if pcfg.get("camada_gratuita", True) or pcfg.get("local") else c,
+        "custo_se_pago_usd": c,
+        "custo_por_hora_video_usd": (c / duracao_min * 60) if c is not None and duracao_min else None,
+        "duracao_video_min": round(duracao_min, 1),
+        **medir_qualidade(falas, estado["revisao"], qa_cfg, glossario, problemas_antes),
+    }
+    arq_metricas.write_text(json.dumps(metricas, ensure_ascii=False, indent=1), encoding="utf-8")
+
+    # legenda final deste revisor
+    linhas, _ = qa.checar(falas, {fid: r["texto"] for fid, r in estado["revisao"].items()}, qa_cfg)
+    subs = pysubs2.SSAFile()
+    for f in falas:
+        fid = str(f["id"])
+        if estado["revisao"].get(fid, {}).get("texto"):
+            subs.append(pysubs2.SSAEvent(start=f["inicio"], end=f["fim"], text=r"\N".join(linhas[fid])))
+    subs.save(str(pasta_p / "legenda.pt-BR.srt"), encoding="utf-8", format_="srt")
+    print(f"  {nome_prov}: {metricas['tempo_total_s']:.0f}s, {metricas['requisicoes']} requisições, "
+          f"{metricas['tokens_entrada'] + metricas['tokens_saida']} tokens.")
+    return metricas
+
+
+# ------------------------------------------------------- avaliação cega
+
+def gerar_avaliacao_cega(falas, provs, pasta, n, semente=42):
+    revisoes = {}
+    for p in provs:
+        arq = pasta / p / "estado.json"
+        if arq.exists():
+            revisoes[p] = json.loads(arq.read_text(encoding="utf-8")).get("revisao", {})
+    provs = [p for p in provs if p in revisoes]
+    candidatas = [f for f in falas if (f["ko"] or f["en"])
+                  and all(revisoes[p].get(str(f["id"]), {}).get("texto") for p in provs)]
+    # prioriza falas em que os revisores discordam: é onde a avaliação diz algo
+    discordam = [f for f in candidatas
+                 if len({revisoes[p][str(f["id"])]["texto"] for p in provs}) > 1]
+    rnd = random.Random(semente)
+    amostra = rnd.sample(discordam, min(n, len(discordam)))
+    if len(amostra) < n:
+        resto = [f for f in candidatas if f not in amostra]
+        amostra += rnd.sample(resto, min(n - len(amostra), len(resto)))
+    amostra.sort(key=lambda f: f["inicio"])
+
+    rotulos = list("PQRSTUVW")[:len(provs)]
+    chave = {}
+    arq_csv = pasta / "avaliacao_cega.csv"
+    with open(arq_csv, "w", newline="", encoding="utf-8-sig") as fp:
+        w = csv.writer(fp, delimiter=";")
+        w.writerow(["id", "tempo", "coreano", "ingles"] +
+                   [f"opcao_{r}" for r in rotulos] + [f"nota_{r}" for r in rotulos] + ["comentario"])
+        for f in amostra:
+            ordem = provs[:]
+            rnd.shuffle(ordem)
+            chave[str(f["id"])] = dict(zip(rotulos, ordem, strict=True))
+            w.writerow([f["id"], ms(f["inicio"]), f["ko"], f["en"]] +
+                       [revisoes[p][str(f["id"])]["texto"] for p in ordem] +
+                       [""] * len(rotulos) + [""])
+    (pasta / "avaliacao_cega.chave.json").write_text(json.dumps(chave, indent=1), encoding="utf-8")
+    return arq_csv, len(amostra)
+
+
+def ler_avaliacao(pasta):
+    arq_csv = pasta / "avaliacao_cega.csv"
+    arq_chave = pasta / "avaliacao_cega.chave.json"
+    if not arq_csv.exists() or not arq_chave.exists():
+        return {}
+    chave = json.loads(arq_chave.read_text(encoding="utf-8"))
+    notas = {}
+    with open(arq_csv, newline="", encoding="utf-8-sig") as fp:
+        amostra = fp.read(2048)
+        fp.seek(0)
+        sep = ";" if amostra.count(";") >= amostra.count(",") else ","
+        for linha in csv.DictReader(fp, delimiter=sep):
+            mapa = chave.get(str(linha.get("id", "")).strip(), {})
+            for rotulo, prov in mapa.items():
+                bruto = (linha.get(f"nota_{rotulo}") or "").strip().replace(",", ".")
+                if bruto:
+                    try:
+                        notas.setdefault(prov, []).append(float(bruto))
+                    except ValueError:
+                        pass
+    return {p: (sum(v) / len(v), len(v)) for p, v in notas.items() if v}
+
+
+# ----------------------------------------------------------------- tabela
+
+def _fmt_tempo(s):
+    s = int(round(s))
+    return f"{s // 60} min {s % 60:02d} s" if s >= 60 else f"{s} s"
+
+
+def _detalhe(m):
+    partes = []
+    if m.get("raciocinio") not in (None, "—"):
+        partes.append(f"raciocínio {m['raciocinio']}")
+    if m.get("formato_saida") and m["formato_saida"] != "schema nativo":
+        partes.append(m["formato_saida"].replace("_", " "))
+    return f"<br><sub>{' · '.join(partes)}</sub>" if partes else ""
+
+
+def _milhar(n):
+    return f"{n:,}".replace(",", ".")
+
+
+def _usd(v, casas=4):
+    return "—" if v is None else f"US$ {v:.{casas}f}"
+
+
+def montar_tabela(metricas, notas, nome):
+    if not metricas:
+        return "_Nenhum revisor medido ainda._"
+    dur = metricas[0]["duracao_video_min"]
+    L = [f"Episódio de teste: `{nome}` ({dur:.0f} min de vídeo, {metricas[0]['falas']} falas). "
+         "Mesmas entradas e mesmo prompt para todos os revisores (KO do Whisper, legenda oficial em EN, "
+         "traduções A e B do `qwen3:4b` local).", "",
+         "| Revisor | Modelo | Tempo total | Espera por limites | Requisições | Tokens (entrada / saída) "
+         "| Custo real | Custo se fosse pago | Custo por hora de vídeo | Dentro do padrão | Alertas "
+         "| Aderência ao glossário | Nota humana (1–5) |",
+         "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    for m in metricas:
+        nota = notas.get(m["provedor"])
+        ader = m.get("aderencia_glossario_pct")
+        L.append(
+            f"| **{m['provedor']}** | `{m['modelo']}`{_detalhe(m)} | {_fmt_tempo(m['tempo_total_s'])} "
+            f"| {_fmt_tempo(m['espera_limites_s'])} | {m['requisicoes']} "
+            f"| {_milhar(m['tokens_entrada'])} / {_milhar(m['tokens_saida'])} | {_usd(m['custo_real_usd'], 2)} "
+            f"| {'local' if m.get('local') else _usd(m['custo_se_pago_usd'])} "
+            f"| {'local' if m.get('local') else _usd(m['custo_por_hora_video_usd'])} "
+            f"| {m['dentro_padrao_pct']:.0f}% | {m['alertas']} "
+            f"| {'—' if ader is None else f'{ader:.0f}%'} "
+            f"| {'pendente' if not nota else f'{nota[0]:.2f} (n={nota[1]})'} |")
+    L += ["", "- **Custo real:** as APIs rodaram na camada gratuita; o Ollama roda no próprio notebook "
+          "(RTX 3050, 4 GB), sem custo de API. **Custo se fosse pago:** tokens "
+          "medidos × preço por milhão de tokens (configurável em `config.yaml`, seção `comparacao`).",
+          "- **Dentro do padrão:** falas com no máximo 2 linhas de 42 caracteres e até 17 caracteres "
+          "por segundo, depois do encurtador.",
+          "- **Nota humana:** avaliação cega (as opções aparecem embaralhadas, sem o nome do revisor) "
+          "numa amostra que prioriza falas em que os revisores discordam."]
+    return "\n".join(L)
+
+
+def atualizar_readme(tabela):
+    arq = RAIZ / "README.md"
+    texto = arq.read_text(encoding="utf-8")
+    if MARCA_INI not in texto or MARCA_FIM not in texto:
+        print("README sem as marcas de resultados; pulei.")
+        return
+    ini = texto.index(MARCA_INI) + len(MARCA_INI)
+    fim = texto.index(MARCA_FIM)
+    arq.write_text(texto[:ini] + "\n" + tabela + "\n" + texto[fim:], encoding="utf-8")
+    print("README atualizado.")
+
+
+# ------------------------------------------------------------------ main
+
+def main():
+    ap = argparse.ArgumentParser(description="Compara revisores: custo, tempo e resultado.")
+    ap.add_argument("--nome", help="nome do episódio (pasta em trabalho/)")
+    ap.add_argument("--provedores", nargs="+", help="quais comparar (padrão: todos do config)")
+    ap.add_argument("--refazer", nargs="*", default=None, help="mede de novo (todos ou os listados)")
+    ap.add_argument("--amostra", type=int, default=30, help="falas na avaliação cega")
+    ap.add_argument("--avaliar", action="store_true", help="só junta as notas e refaz a tabela")
+    ap.add_argument("--checar", action="store_true", help="só testa chave e modelo de cada revisor")
+    ap.add_argument("--nova-amostra", action="store_true", help="gera outra planilha de avaliação cega")
+    ap.add_argument("--readme", action="store_true", help="escreve a tabela no README.md")
+    ap.add_argument("--config", default=str(RAIZ / "config.yaml"))
+    ap.add_argument("--glossario", default=str(RAIZ / "glossario.yaml"))
+    args = ap.parse_args()
+
+    if not args.nome and not args.checar:
+        ap.error("informe --nome (ou use --checar)")
+    carregar_env(RAIZ / ".env")
+    cfg = ler_yaml(args.config)
+    glossario = ler_yaml(args.glossario)
+    qa_cfg = cfg["qa"]
+    provs_cfg = cfg.get("comparacao", {}).get("provedores", {})
+    provs = args.provedores or list(provs_cfg)
+
+    if args.checar:
+        ok = True
+        for p in provs:
+            try:
+                cli = criar_cliente({k: v for k, v in provs_cfg[p].items() if k != "reserva"})
+                cli.checar()
+                print(f"  OK   {p}: {cli.nome()}")
+            except Exception as e:
+                ok = False
+                print(f"  ERRO {p}: {str(e)[:300]}")
+        sys.exit(0 if ok else 1)
+
+    pasta_trab = RAIZ / "trabalho" / args.nome
+    pasta = RAIZ / "resultados" / args.nome
+    pasta.mkdir(parents=True, exist_ok=True)
+    arq_estado, arq_alinh = pasta_trab / "estado.json", pasta_trab / "alinhamento.json"
+    if not arq_estado.exists() or not arq_alinh.exists():
+        sys.exit(f"Rode antes o traduzir.py para o episódio {args.nome} (faltam as traduções A e B).")
+    base = json.loads(arq_estado.read_text(encoding="utf-8"))
+    falas = json.loads(arq_alinh.read_text(encoding="utf-8"))
+    if not base.get("traducao_ko") and not base.get("traducao_en"):
+        sys.exit("O estado.json ainda não tem as traduções A/B. Rode o traduzir.py primeiro.")
+
+    metricas = []
+    for p in provs:
+        if p not in provs_cfg:
+            print(f"  {p}: não está em comparacao.provedores no config; pulando.")
+            continue
+        arq_m = pasta / p / "metricas.json"
+        if args.avaliar:
+            if arq_m.exists():
+                metricas.append(json.loads(arq_m.read_text(encoding="utf-8")))
+            continue
+        refazer = args.refazer is not None and (not args.refazer or p in args.refazer)
+        try:
+            metricas.append(rodar_revisor(p, provs_cfg[p], falas, base, glossario, qa_cfg, pasta, refazer))
+        except Exception as e:  # um provedor fora do ar não derruba a comparação dos outros
+            print(f"  {p}: falhou ({e.__class__.__name__}: {str(e)[:200]}). O progresso fica salvo; "
+                  "rode de novo depois para continuar.")
+            if arq_m.exists():
+                metricas.append(json.loads(arq_m.read_text(encoding="utf-8")))
+
+    # junta medições anteriores dos provedores que não rodaram agora (ex.: Gemini medido em outro dia)
+    medidos = {m["provedor"] for m in metricas}
+    for p in provs_cfg:
+        arq_m = pasta / p / "metricas.json"
+        if p not in medidos and arq_m.exists():
+            metricas.append(json.loads(arq_m.read_text(encoding="utf-8")))
+    ordem = list(provs_cfg)
+    metricas.sort(key=lambda m: ordem.index(m["provedor"]) if m["provedor"] in ordem else 99)
+
+    if not args.avaliar and len(metricas) >= 2:
+        nomes = [m["provedor"] for m in metricas]
+        chave_existente = pasta / "avaliacao_cega.chave.json"
+        ja_tem_notas = bool(ler_avaliacao(pasta))
+        provs_na_chave = set()
+        if chave_existente.exists():
+            for mapa in json.loads(chave_existente.read_text(encoding="utf-8")).values():
+                provs_na_chave |= set(mapa.values())
+        if args.nova_amostra or not chave_existente.exists() or (provs_na_chave != set(nomes) and not ja_tem_notas):
+            arq_csv, n = gerar_avaliacao_cega(falas, nomes, pasta, args.amostra)
+            print(f"\nAvaliação cega: {arq_csv} ({n} falas). Dê notas de 1 a 5 nas colunas nota_P, nota_Q...")
+        elif provs_na_chave != set(nomes):
+            print("\nAviso: a avaliação cega já tem notas e não inclui todos os revisores. "
+                  "Use --nova-amostra para gerar outra (as notas atuais serão substituídas).")
+
+    notas = ler_avaliacao(pasta)
+    tabela = montar_tabela(metricas, notas, args.nome)
+    (pasta / "comparacao.md").write_text(f"# Comparação de revisores — {args.nome}\n\n{tabela}\n",
+                                        encoding="utf-8")
+    (pasta / "comparacao.json").write_text(
+        json.dumps({"metricas": metricas, "notas": notas}, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"\n{tabela}\n\nTabela salva em {pasta / 'comparacao.md'}")
+    if args.readme:
+        atualizar_readme(tabela)
+
+
+if __name__ == "__main__":
+    main()

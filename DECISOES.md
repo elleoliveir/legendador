@@ -1,0 +1,81 @@
+# Decisões de projeto
+
+Registro das escolhas que moldaram o Legendador, com o problema que cada uma resolve e o que foi deixado de lado. Ordem aproximada em que surgiram.
+
+---
+
+## 1. Duas traduções independentes + revisor, em vez de uma tradução direta
+
+**Problema.** Tradução automática direta do coreano erra nuance e honoríficos; a legenda oficial em inglês às vezes simplifica ou adapta. Qualquer uma sozinha erra em silêncio.
+
+**Decisão.** Traduzir pelos dois caminhos (KO → PT e EN → PT) e ter um terceiro agente que compara as duas versões com o original. Quando elas divergem e o revisor não tem certeza, a fala vai para o relatório com `alerta`.
+
+**Custo.** O dobro de tokens de tradução. Aceitável porque a tradução roda localmente.
+
+## 2. Tradução local, revisão na nuvem
+
+**Problema.** Uma API de ponta para tudo esgotaria qualquer camada gratuita; um modelo local para tudo revisaria mal.
+
+**Decisão.** Tradutores no Ollama (`qwen3:4b`, cabe inteiro nos 4 GB da RTX 3050) e revisor via API. A tradução concentra a maior parte dos tokens (duas passadas por episódio); a revisão é uma passada só e é onde a qualidade do modelo mais pesa.
+
+**Alternativa descartada.** `qwen3:8b` como tradutor: melhor, mas não cabe na VRAM e fica 3 a 5 vezes mais lento. Fica como opção no `config.yaml`.
+
+## 3. Modelos carregados um de cada vez
+
+4 GB de VRAM não comportam dois modelos. O pipeline roda o Tradutor A no episódio inteiro, depois o B, depois o revisor. Mais lento que paralelo, mas funciona no hardware disponível.
+
+## 4. A minutagem nunca passa pelo modelo
+
+Os agentes recebem e devolvem só texto, identificado por `id`. Tempos vêm de uma legenda humana ou das palavras do Whisper; quebra de linha, velocidade de leitura e sobreposições são calculadas em código. Assim nenhum modelo consegue dessincronizar a legenda.
+
+## 5. Whisper com tempo por palavra e detector de voz
+
+**Problema.** A legenda automática do YouTube marca o tempo por blocos e atravessa música e silêncio, onde o Whisper também costuma inventar frases ("시청해주셔서 감사합니다", "thanks for watching").
+
+**Decisão.** `faster-whisper` com `word_timestamps`, detector de voz (Silero VAD) antes da transcrição, `condition_on_previous_text=False` contra repetições em loop, filtro de frases alucinadas conhecidas e correção da "palavra esticada" (a primeira palavra depois de um silêncio que o Whisper faz começar cedo demais). As legendas são cortadas nas pausas reais, na pontuação e por tamanho/duração.
+
+**Resultado no teste.** 15 minutos de áudio transcritos em 58 segundos na GPU.
+
+## 6. Áudio extraído pelo ffmpeg
+
+O leitor interno do `faster-whisper` usa o PyAV, e versões novas do PyAV (que vêm com o Python 3.14) removeram um parâmetro que ele usa (`metadata_errors`). Em vez de fixar uma versão antiga, o áudio é extraído pelo ffmpeg (mono, 16 kHz, direto para a memória). O ffmpeg já era dependência para juntar a legenda ao vídeo e tem uma interface estável.
+
+## 7. Alinhamento por palavra, não por legenda
+
+**Problema.** Whisper e legenda oficial cortam as falas em lugares diferentes (227 legendas do Whisper contra 417 da oficial no vídeo de teste). Casar legenda com legenda atribuía cada fala coreana a uma só fala inglesa, e 208 das 417 ficavam sem coreano.
+
+**Decisão.** Quando o coreano vem do Whisper e os tempos vêm da legenda inglesa, cada **palavra** coreana vai para a fala inglesa em que ela cai (pelo meio da palavra, com tolerância de 1 s).
+
+**Resultado.** Falas sem coreano: 208 → 123, e quase todas as restantes são texto de tela (`[Akinator]`), que não têm fala mesmo.
+
+## 8. Saída estruturada validada pela API
+
+Sem schema, modelos às vezes devolvem JSON fora do formato e o lote é repetido, gastando tempo e cota. Cada provedor usa o mecanismo mais forte que oferece: schema nativo (Gemini, Ollama) ou `json_schema` estrito (Mistral, Groq). Se um modelo recusar o modo estrito, o cliente recua sozinho para `json_schema` simples e depois para `json_object`. Mesmo assim, o código confere os `id` devolvidos e pede de novo o que faltar.
+
+## 9. Respeitar limites em vez de colidir com eles
+
+As camadas gratuitas limitam coisas diferentes: o Gemini, requisições por dia (20 por modelo no teste); a Groq, tokens por minuto (8 mil) e por dia (200 mil); a Mistral, requisições por segundo.
+
+- **Groq:** o cliente estima o tamanho de cada pedido, acompanha uma janela de 60 s e os cabeçalhos `x-ratelimit-remaining-tokens` / `x-ratelimit-reset-tokens`, e espera antes de estourar. Pedidos que nunca caberiam levantam `LoteGrandeDemais` antes de serem enviados, e o lote é dividido.
+- **Limite diário móvel:** se a API diz "tente de novo em 1m30s", vale esperar; se a espera for longa, é cota esgotada.
+- **Gemini:** cada modelo tem a própria cota diária; o cliente passa por uma lista de modelos reserva.
+- **Entre provedores:** `ComReserva` troca de provedor quando a cota do principal acaba.
+- **Progresso salvo por lote:** qualquer interrupção é retomada de onde parou.
+
+## 10. Mistral como revisor principal
+
+A cota gratuita do Gemini (20 requisições por dia por modelo) acabou no meio do primeiro episódio de teste. A Mistral oferece uma camada gratuita bem maior, com a contrapartida de poder usar os dados enviados para treino (há opção de desligar). Como as legendas são de vídeos públicos, a troca foi aceitável; o Gemini virou reserva automática.
+
+## 11. Comparação justa entre revisores
+
+Para comparar Mistral, Groq, Gemini e Ollama:
+
+- **Mesmas entradas e mesmo prompt.** Todos revisam as mesmas traduções A e B, salvas antes; mudar o prompt por modelo faria a diferença vir do prompt.
+- **Mesmo patamar de configuração.** Raciocínio em "low" onde o modelo tem (Groq gpt-oss, Gemini 3.x) e desligado no `qwen3` local; saída estruturada em todos. Um modelo pensando no máximo e outro no mínimo distorceria custo e tempo.
+- **Sem reserva durante a medição.** Cada coluna é um provedor só.
+- **Custo medido, não estimado de cabeça.** Tokens reais de cada resposta × preço publicado; custo real é zero (camada gratuita ou local), e a tabela mostra também quanto custaria pagando.
+- **Avaliação humana cega.** As versões aparecem embaralhadas, sem o nome do revisor, numa amostra que prioriza falas em que os revisores discordam — onde a nota diz alguma coisa.
+
+## 12. Nada de conteúdo de terceiros no repositório
+
+Vídeos, legendas oficiais, traduções do episódio de teste e a planilha de avaliação ficam fora do Git (`.gitignore`). O repositório publica código, métricas e a tabela comparativa. Os testes usam legendas sintéticas escritas para o projeto.

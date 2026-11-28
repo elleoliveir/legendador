@@ -1,0 +1,6 @@
+# Dependências mínimas para rodar os testes e o lint (sem Whisper nem SDK do Gemini)
+pysubs2>=1.7
+requests>=2.31
+PyYAML>=6.0
+pytest>=8
+ruff>=0.6

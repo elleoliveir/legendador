@@ -70,3 +70,22 @@ def test_ollama_informa_quanto_esta_na_gpu(monkeypatch):
 
     monkeypatch.setattr(L.requests, "get", lambda *a, **k: R())
     assert L.Ollama("qwen3:8b").gpu_pct() == 75.0
+
+
+def test_ollama_envia_num_gpu_so_quando_configurado(monkeypatch):
+    corpos = []
+
+    class R:
+        status_code = 200
+        text = ""
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"message": {"content": "{}"}}
+
+    monkeypatch.setattr(L.requests, "post", lambda url, json=None, **k: corpos.append(json) or R())
+    L.Ollama("qwen3:8b").gerar_json("s", "u", {})
+    L.Ollama("qwen3:8b", num_gpu=20).gerar_json("s", "u", {})
+    assert "num_gpu" not in corpos[0]["options"] and corpos[1]["options"]["num_gpu"] == 20

@@ -121,7 +121,14 @@ setx OLLAMA_FLASH_ATTENTION 1
 setx OLLAMA_KV_CACHE_TYPE q8_0
 ```
 
-Quit Ollama from the icon near the clock and open it again. During the review, `ollama ps` shows how much of the model is on the GPU (the comparison table records it too).
+Quit Ollama from the icon near the clock and open it again.
+
+**Check Task Manager** (Performance → GPU) during the review. If **shared GPU memory** goes up (in the first test: 3.1 GB on the card + 3.3 GB shared), the driver is lending RAM to the card, which is much slower than running part of the model on the CPU. `ollama ps` and the comparison table don't notice it: they show "100% on GPU".
+
+Two ways to fix it:
+
+- **NVIDIA Control Panel** → Manage 3D settings → Program settings → add `ollama.exe` → **CUDA - Sysmem Fallback Policy: Prefer No Sysmem Fallback**. (If the panel won't open, it can be reinstalled from the Microsoft Store.)
+- **Without the panel:** in `config.yaml`, under the `ollama` reviewer, uncomment `num_gpu: 20` (model layers on the GPU; the rest goes to the CPU). Adjust until shared memory stays near zero with dedicated memory near 3.5 GB.
 
 ```powershell
 ollama pull qwen3:8b

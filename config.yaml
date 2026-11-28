@@ -152,6 +152,8 @@ comparacao:
       provedor: ollama               # 100% local: sem cota, sem custo de API
       modelo: qwen3:8b               # rode antes: ollama pull qwen3:8b
       num_ctx: 4096                  # contexto menor = mais camadas do modelo cabem na GPU
+      # num_gpu: 20                  # camadas na GPU; use se o Gerenciador de Tarefas mostrar
+      #                              # "memória compartilhada da GPU" alta (o resto vai para a CPU)
       temperatura: 0.2
       tamanho_lote: 20
       tamanho_lote_encurtar: 20

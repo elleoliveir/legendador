@@ -106,8 +106,12 @@ class ClienteBase:
 
 class Ollama(ClienteBase):
     def __init__(self, modelo, url="http://localhost:11434", num_ctx=4096,
-                 temperatura=0.3, timeout=900):
+                 temperatura=0.3, timeout=900, num_gpu=None):
         super().__init__()
+        # num_gpu: quantas camadas do modelo vão para a GPU. None = o Ollama decide. Em placas pequenas
+        # no Windows, fixar um valor evita que o driver "empreste" RAM para a GPU (memória
+        # compartilhada), o que é bem mais lento que rodar as camadas restantes na CPU.
+        self.num_gpu = num_gpu
         self.modelo = modelo
         self.url = url.rstrip("/")
         self.num_ctx = num_ctx
@@ -151,7 +155,8 @@ class Ollama(ClienteBase):
             "stream": False,
             "think": False,            # desliga o "modo pensamento" (Qwen3 etc.)
             "keep_alive": "30m",       # mantém o modelo carregado entre os lotes
-            "options": {"num_ctx": self.num_ctx, "temperature": self.temperatura},
+            "options": {"num_ctx": self.num_ctx, "temperature": self.temperatura,
+                        **({"num_gpu": self.num_gpu} if self.num_gpu is not None else {})},
         }
         r = requests.post(f"{self.url}/api/chat", json=corpo, timeout=self.timeout)
         if r.status_code == 400 and "think" in r.text:
@@ -500,7 +505,8 @@ def criar_cliente(cfg):
     prov = cfg.get("provedor", "ollama")
     if prov == "ollama":
         return Ollama(cfg["modelo"], url=cfg.get("url", "http://localhost:11434"),
-                      num_ctx=cfg.get("num_ctx", 4096), temperatura=cfg.get("temperatura", 0.3))
+                      num_ctx=cfg.get("num_ctx", 4096), temperatura=cfg.get("temperatura", 0.3),
+                      num_gpu=cfg.get("num_gpu"))
     if prov == "gemini":
         cli = Gemini(cfg["modelo"], temperatura=cfg.get("temperatura", 0.2),
                      pausa_entre_chamadas=cfg.get("pausa_entre_chamadas", 4.0),

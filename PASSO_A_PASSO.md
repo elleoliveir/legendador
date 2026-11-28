@@ -121,7 +121,14 @@ setx OLLAMA_FLASH_ATTENTION 1
 setx OLLAMA_KV_CACHE_TYPE q8_0
 ```
 
-Feche o Ollama pelo ícone perto do relógio e abra de novo. Durante a revisão, `ollama ps` mostra quanto do modelo está na GPU (a tabela da comparação também registra isso).
+Feche o Ollama pelo ícone perto do relógio e abra de novo.
+
+**Confira no Gerenciador de Tarefas** (aba Desempenho → GPU) durante a revisão. Se a **memória compartilhada da GPU** subir (no primeiro teste: 3,1 GB na placa + 3,3 GB compartilhados), o driver está emprestando RAM para a placa, o que é muito mais lento que rodar parte do modelo na CPU. O `ollama ps` e a tabela da comparação não percebem isso: mostram "100% na GPU".
+
+Duas formas de resolver:
+
+- **Painel de Controle da NVIDIA** → Gerenciar as configurações em 3D → Configurações de programa → adicione o `ollama.exe` → **CUDA - Sysmem Fallback Policy: Prefer No Sysmem Fallback**. (Se o painel não abrir, ele pode ser reinstalado pela Microsoft Store.)
+- **Sem o painel:** no `config.yaml`, no revisor `ollama`, descomente `num_gpu: 20` (camadas do modelo na GPU; o resto vai para a CPU). Ajuste até a memória compartilhada ficar perto de zero com a dedicada perto de 3,5 GB.
 
 ```powershell
 ollama pull qwen3:8b

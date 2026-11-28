@@ -1,5 +1,7 @@
 # Passo a passo (Windows)
 
+**Português** · [English](docs/en/STEP_BY_STEP.md)
+
 Do zero até a primeira legenda traduzida, com os problemas que apareceram de verdade na primeira instalação e como resolver cada um.
 
 Testado num notebook com RTX 3050 (4 GB de VRAM), 16 GB de RAM, Windows e Python 3.14.

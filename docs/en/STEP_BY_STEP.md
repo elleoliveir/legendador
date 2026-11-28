@@ -1,0 +1,129 @@
+# Step by step (Windows)
+
+[Português](../../PASSO_A_PASSO.md) · **English**
+
+From zero to the first translated subtitle, including the problems that actually came up during the first install and how to fix each one.
+
+Tested on a laptop with an RTX 3050 (4 GB of VRAM), 16 GB of RAM, Windows and Python 3.14. Commands, options and folder names are in Portuguese, matching the code (`entrada` = input, `saida` = output, `trabalho` = work files, `resultados` = results).
+
+---
+
+## 1. Software
+
+```powershell
+winget install Python.Python.3.12      # or use the Python you already have (3.10 to 3.14)
+winget install Git.Git
+winget install Ollama.Ollama
+winget install Gyan.FFmpeg
+winget install yt-dlp.yt-dlp
+winget install DenoLand.Deno           # yt-dlp needs it to download from YouTube
+```
+
+**Close and reopen the terminal (or all of VS Code) after installing.** Windows only sees newly installed programs in terminals opened after the installation. If you get "is not recognized as an internal or external command", that's why.
+
+## 2. Project and environment
+
+```powershell
+git clone https://github.com/elleoliveir/legendador.git
+cd legendador
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12==9.*"
+ollama pull qwen3:4b
+```
+
+- After `activate`, the terminal shows `(.venv)` at the start of the line. Every command below assumes that.
+- If `activate` fails with "running scripts is disabled" (PowerShell): `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+- The `nvidia-...` line lets Whisper use the GPU. Without it, it works on the CPU, just much slower.
+- **Create `.venv` in the project folder** (the one with `traduzir.py`). A virtual environment can't be moved afterwards.
+- In VS Code: `Ctrl+Shift+P` → **Python: Select Interpreter** → pick `.venv`. If nothing shows up, the folder is in **Restricted Mode**: click the notice and choose **Trust**.
+
+## 3. Keys
+
+Copy `.env.exemplo` to `.env` (in the same folder as `traduzir.py`) and fill in:
+
+```
+MISTRAL_API_KEY=...
+GROQ_API_KEY=...
+GEMINI_API_KEY=...
+```
+
+No quotes, no spaces. `.env` never goes to GitHub.
+
+Check:
+
+```powershell
+python traduzir.py --checar
+python comparar_revisores.py --checar
+```
+
+## 4. Download a video
+
+```powershell
+yt-dlp --no-playlist --list-subs "URL"
+```
+
+Look at the **Available subtitles** section (human-made subtitles). "Automatic captions" is YouTube's automatic transcription.
+
+```powershell
+yt-dlp --no-playlist -f "bv*[height<=1080]+ba/b" --merge-output-format mkv --write-subs --sub-langs "ko,en" --convert-subs srt -o "entrada/%(id)s.%(ext)s" "URL"
+```
+
+- A link with `&list=` downloads the whole playlist; `--no-playlist` prevents that.
+- Only download what you have the right to download.
+
+## 5. Subtitle it
+
+**English subtitles available, no Korean ones** (the case of the test video):
+
+```powershell
+python transcrever.py --video entrada\ID.mkv --idioma ko --dicas "Jisoo, BLACKPINK"
+python traduzir.py --ko saida\ID.ko.srt --en entrada\ID.en.srt --video entrada\ID.mkv --modo soft
+```
+
+With `legenda_base: en` in `config.yaml`, timing comes from the official subtitles, and Whisper's Korean is distributed word by word across the English lines.
+
+**No subtitles at all:**
+
+```powershell
+python transcrever.py --video entrada\ID.mkv --idioma ko --traduzir --modo soft
+```
+
+**Both subtitles available:**
+
+```powershell
+python traduzir.py --ko entrada\ID.ko.srt --en entrada\ID.en.srt --video entrada\ID.mkv --modo soft
+```
+
+The result goes to `saida\`. Start with `ID.relatorio.md`: it lists the lines where the reviewer had doubts, with the Korean, the English and both translations side by side.
+
+## 6. Problems that already happened
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `can't open file ...\traduzir.py` | terminal in the `nucleo` subfolder or another folder | `cd` to the folder that has `traduzir.py` (`dir` shows it) |
+| `API key not valid`, or a key of length 0 | `.env` in another folder, saved as `.env.txt`, or an old Windows variable | `.env` must sit next to `traduzir.py`; the script gives `.env` priority |
+| `Both GOOGLE_API_KEY and GEMINI_API_KEY are set` | old variable saved in Windows | harmless; to clear it: `setx GOOGLE_API_KEY ""` and reopen the terminal |
+| `Modelo ... não encontrado` (model not found) | model name changed | the error itself lists the available ones; change it in `config.yaml` |
+| `open() got an unexpected keyword argument 'metadata_errors'` | new PyAV incompatible with faster-whisper's reader | already fixed: audio is extracted with ffmpeg |
+| Gemini: `429 ... per day ... limit: 20` | the model's free daily quota is used up | the script switches model/provider on its own, or run it the next day (progress is saved) |
+| `No supported JavaScript runtime` (yt-dlp) | Deno not installed, or an old terminal | `winget install DenoLand.Deno` and reopen the terminal |
+| `huggingface_hub ... symlinks` | Windows without developer mode | harmless; the model downloads normally |
+| Two folders with the same name causing confusion | zip extracted inside another folder | the project folder is the one with `traduzir.py`; the internal code lives in `nucleo` |
+
+## 7. Compare reviewers
+
+```powershell
+ollama pull qwen3:8b
+python comparar_revisores.py --nome ID --provedores mistral groq ollama
+python comparar_revisores.py --nome ID --provedores gemini        # can be on another day
+```
+
+Then open `resultados\ID\avaliacao_cega.csv` in Excel or Google Sheets, give scores from 1 to 5 in the `nota_P`, `nota_Q`... columns (without knowing who is who) and run:
+
+```powershell
+python comparar_revisores.py --nome ID --avaliar --readme
+```
+
+The table goes to `resultados\ID\comparacao.md` and into both READMEs.

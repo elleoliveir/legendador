@@ -28,10 +28,6 @@ RAIZ = Path(__file__).resolve().parent
 sys.path.insert(0, str(RAIZ))
 from traduzir import ler_yaml, ms  # noqa: E402
 
-MARCA_INI = "<!-- RESULTADOS:INICIO -->"
-MARCA_FIM = "<!-- RESULTADOS:FIM -->"
-
-
 # ------------------------------------------------------------- métricas
 
 def aderencia_glossario(falas, textos, glossario):
@@ -217,66 +213,106 @@ def _fmt_tempo(s):
     return f"{s // 60} min {s % 60:02d} s" if s >= 60 else f"{s} s"
 
 
-def _detalhe(m):
+def _detalhe(m, t=None):
+    t = t or TEXTOS["pt"]
     partes = []
     if m.get("raciocinio") not in (None, "—"):
-        partes.append(f"raciocínio {m['raciocinio']}")
+        nivel = t["desligado"] if m["raciocinio"] == "desligado" else m["raciocinio"]
+        partes.append(f"{t['raciocinio']} {nivel}")
     if m.get("formato_saida") and m["formato_saida"] != "schema nativo":
         partes.append(m["formato_saida"].replace("_", " "))
     return f"<br><sub>{' · '.join(partes)}</sub>" if partes else ""
 
 
-def _milhar(n):
-    return f"{n:,}".replace(",", ".")
+def _milhar(n, idioma="pt"):
+    return f"{n:,}".replace(",", ".") if idioma == "pt" else f"{n:,}"
 
 
 def _usd(v, casas=4):
     return "—" if v is None else f"US$ {v:.{casas}f}"
 
 
-def montar_tabela(metricas, notas, nome):
+TEXTOS = {
+    "pt": {
+        "vazio": "_Nenhum revisor medido ainda._",
+        "intro": "Episódio de teste: `{nome}` ({dur:.0f} min de vídeo, {falas} falas). Mesmas entradas e "
+                 "mesmo prompt para todos os revisores (KO do Whisper, legenda oficial em EN, traduções A e B "
+                 "do `qwen3:4b` local).",
+        "cab": ["Revisor", "Modelo", "Tempo total", "Espera por limites", "Requisições",
+                "Tokens (entrada / saída)", "Custo real", "Custo se fosse pago", "Custo por hora de vídeo",
+                "Dentro do padrão", "Alertas", "Aderência ao glossário", "Nota humana (1–5)"],
+        "pendente": "pendente", "raciocinio": "raciocínio", "desligado": "desligado",
+        "notas": [
+            "- **Custo real:** as APIs rodaram na camada gratuita; o Ollama roda no próprio notebook "
+            "(RTX 3050, 4 GB), sem custo de API. **Custo se fosse pago:** tokens medidos × preço por "
+            "milhão de tokens (configurável em `config.yaml`, seção `comparacao`).",
+            "- **Dentro do padrão:** falas com no máximo 2 linhas de 42 caracteres e até 17 caracteres "
+            "por segundo, depois do encurtador.",
+            "- **Nota humana:** avaliação cega (as opções aparecem embaralhadas, sem o nome do revisor) "
+            "numa amostra que prioriza falas em que os revisores discordam."],
+    },
+    "en": {
+        "vazio": "_No reviewer measured yet._",
+        "intro": "Test episode: `{nome}` ({dur:.0f} min of video, {falas} lines). Same inputs and same "
+                 "prompt for every reviewer (Korean from Whisper, official English subtitles, translations A "
+                 "and B from local `qwen3:4b`).",
+        "cab": ["Reviewer", "Model", "Total time", "Waiting on limits", "Requests",
+                "Tokens (input / output)", "Actual cost", "Cost if paid", "Cost per hour of video",
+                "Within spec", "Flags", "Glossary adherence", "Human score (1–5)"],
+        "pendente": "pending", "raciocinio": "reasoning", "desligado": "off",
+        "notas": [
+            "- **Actual cost:** the APIs ran on their free tiers; Ollama runs on the laptop itself "
+            "(RTX 3050, 4 GB), with no API cost. **Cost if paid:** measured tokens × price per million "
+            "tokens (configurable in `config.yaml`, `comparacao` section).",
+            "- **Within spec:** lines with at most 2 rows of 42 characters and up to 17 characters per "
+            "second, after the shortener.",
+            "- **Human score:** blind evaluation (options appear shuffled, without the reviewer's name) "
+            "on a sample that favors lines where the reviewers disagree."],
+    },
+}
+
+READMES = [("README.md", "pt", "<!-- RESULTADOS:INICIO -->", "<!-- RESULTADOS:FIM -->"),
+           ("README.en.md", "en", "<!-- RESULTS:START -->", "<!-- RESULTS:END -->")]
+
+
+def montar_tabela(metricas, notas, nome, idioma="pt"):
+    t = TEXTOS[idioma]
     if not metricas:
-        return "_Nenhum revisor medido ainda._"
+        return t["vazio"]
     dur = metricas[0]["duracao_video_min"]
-    L = [f"Episódio de teste: `{nome}` ({dur:.0f} min de vídeo, {metricas[0]['falas']} falas). "
-         "Mesmas entradas e mesmo prompt para todos os revisores (KO do Whisper, legenda oficial em EN, "
-         "traduções A e B do `qwen3:4b` local).", "",
-         "| Revisor | Modelo | Tempo total | Espera por limites | Requisições | Tokens (entrada / saída) "
-         "| Custo real | Custo se fosse pago | Custo por hora de vídeo | Dentro do padrão | Alertas "
-         "| Aderência ao glossário | Nota humana (1–5) |",
-         "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    L = [t["intro"].format(nome=nome, dur=dur, falas=metricas[0]["falas"]), "",
+         "| " + " | ".join(t["cab"]) + " |",
+         "|" + "---|" * len(t["cab"])]
     for m in metricas:
         nota = notas.get(m["provedor"])
         ader = m.get("aderencia_glossario_pct")
         L.append(
-            f"| **{m['provedor']}** | `{m['modelo']}`{_detalhe(m)} | {_fmt_tempo(m['tempo_total_s'])} "
+            f"| **{m['provedor']}** | `{m['modelo']}`{_detalhe(m, t)} | {_fmt_tempo(m['tempo_total_s'])} "
             f"| {_fmt_tempo(m['espera_limites_s'])} | {m['requisicoes']} "
-            f"| {_milhar(m['tokens_entrada'])} / {_milhar(m['tokens_saida'])} | {_usd(m['custo_real_usd'], 2)} "
+            f"| {_milhar(m['tokens_entrada'], idioma)} / {_milhar(m['tokens_saida'], idioma)} "
+            f"| {_usd(m['custo_real_usd'], 2)} "
             f"| {'local' if m.get('local') else _usd(m['custo_se_pago_usd'])} "
             f"| {'local' if m.get('local') else _usd(m['custo_por_hora_video_usd'])} "
             f"| {m['dentro_padrao_pct']:.0f}% | {m['alertas']} "
             f"| {'—' if ader is None else f'{ader:.0f}%'} "
-            f"| {'pendente' if not nota else f'{nota[0]:.2f} (n={nota[1]})'} |")
-    L += ["", "- **Custo real:** as APIs rodaram na camada gratuita; o Ollama roda no próprio notebook "
-          "(RTX 3050, 4 GB), sem custo de API. **Custo se fosse pago:** tokens "
-          "medidos × preço por milhão de tokens (configurável em `config.yaml`, seção `comparacao`).",
-          "- **Dentro do padrão:** falas com no máximo 2 linhas de 42 caracteres e até 17 caracteres "
-          "por segundo, depois do encurtador.",
-          "- **Nota humana:** avaliação cega (as opções aparecem embaralhadas, sem o nome do revisor) "
-          "numa amostra que prioriza falas em que os revisores discordam."]
-    return "\n".join(L)
+            f"| {t['pendente'] if not nota else f'{nota[0]:.2f} (n={nota[1]})'} |")
+    return "\n".join(L + [""] + t["notas"])
 
 
-def atualizar_readme(tabela):
-    arq = RAIZ / "README.md"
-    texto = arq.read_text(encoding="utf-8")
-    if MARCA_INI not in texto or MARCA_FIM not in texto:
-        print("README sem as marcas de resultados; pulei.")
-        return
-    ini = texto.index(MARCA_INI) + len(MARCA_INI)
-    fim = texto.index(MARCA_FIM)
-    arq.write_text(texto[:ini] + "\n" + tabela + "\n" + texto[fim:], encoding="utf-8")
-    print("README atualizado.")
+def atualizar_readme(metricas, notas, nome):
+    for arquivo, idioma, ini_m, fim_m in READMES:
+        arq = RAIZ / arquivo
+        if not arq.exists():
+            continue
+        texto = arq.read_text(encoding="utf-8")
+        if ini_m not in texto or fim_m not in texto:
+            print(f"{arquivo} sem as marcas de resultados; pulei.")
+            continue
+        ini = texto.index(ini_m) + len(ini_m)
+        fim = texto.index(fim_m)
+        tabela = montar_tabela(metricas, notas, nome, idioma)
+        arq.write_text(texto[:ini] + "\n" + tabela + "\n" + texto[fim:], encoding="utf-8")
+        print(f"{arquivo} atualizado.")
 
 
 # ------------------------------------------------------------------ main
@@ -374,11 +410,14 @@ def main():
     tabela = montar_tabela(metricas, notas, args.nome)
     (pasta / "comparacao.md").write_text(f"# Comparação de revisores — {args.nome}\n\n{tabela}\n",
                                         encoding="utf-8")
+    (pasta / "comparison.en.md").write_text(
+        f"# Reviewer comparison — {args.nome}\n\n{montar_tabela(metricas, notas, args.nome, 'en')}\n",
+        encoding="utf-8")
     (pasta / "comparacao.json").write_text(
         json.dumps({"metricas": metricas, "notas": notas}, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"\n{tabela}\n\nTabela salva em {pasta / 'comparacao.md'}")
     if args.readme:
-        atualizar_readme(tabela)
+        atualizar_readme(metricas, notas, args.nome)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,198 @@
+<div align="center">
+
+# 🎬 Legendador
+
+**AI agents that transcribe and translate video subtitles (Korean/English → Brazilian Portuguese) with a double check, while staying in sync with the speech.**
+
+[![CI](https://github.com/elleoliveir/legendador/actions/workflows/ci.yml/badge.svg)](https://github.com/elleoliveir/legendador/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.10%2B-blue)
+![License](https://img.shields.io/badge/license-MIT-green)
+![Runs locally](https://img.shields.io/badge/GPU-RTX%203050%204%20GB-76b900)
+
+[Português](README.md) · **English**
+
+</div>
+
+---
+
+## The problem
+
+Brazilian fans of Korean content rely either on poor automatic subtitles (out of sync, literal translations) or on volunteers who take days to translate a single video. Direct machine translation from Korean misses nuance; the official English subtitles sometimes simplify. Neither one is reliable on its own.
+
+## The solution
+
+A pipeline that **translates twice through independent paths** (Korean → Portuguese and English → Portuguese) and puts a **reviewer agent** in charge of comparing both versions against the original, picking, merging or fixing them, and flagging what needs human eyes. All of this **without touching the timing**: timestamps come from a human-made subtitle or from the per-word timing detected by Whisper.
+
+```mermaid
+flowchart LR
+    V[🎞️ Video] -->|ffmpeg| AU[Audio 16 kHz]
+    AU -->|Whisper large-v3-turbo<br/>+ voice activity detection| KO[Korean<br/>with per-word timing]
+    EN[Official English<br/>subtitles] --> AL
+    KO --> AL{{Alignment<br/>word → line}}
+    AL --> TA[Translator A<br/>KO → PT<br/>local qwen3:4b]
+    AL --> TB[Translator B<br/>EN → PT<br/>local qwen3:4b]
+    TA --> RV[Reviewer<br/>Mistral · Groq · Gemini · Ollama]
+    TB --> RV
+    GL[(Glossary)] -.-> TA & TB & RV
+    RV --> QA{{Checks<br/>42 chars/line · 17 chars/s}}
+    QA -->|out of spec| EC[Shortener]
+    EC --> QA
+    QA --> SRT[📄 PT-BR .srt]
+    QA --> REL[📋 Report<br/>flags for human review]
+    SRT -->|ffmpeg| MKV[🎬 MKV / MP4]
+```
+
+## Highlights
+
+- **A real double check:** two independent translations plus a reviewer that sees the original. Disagreements become flags in the report instead of silent errors.
+- **Word-level sync:** Whisper timestamps every word; voice activity detection drops music and silence (where Whisper tends to hallucinate); subtitles are cut at real pauses.
+- **Zero cost, modest hardware:** translators run locally on a laptop with a 4 GB RTX 3050; the reviewer uses free API tiers, with **automatic provider fallback** when a quota runs out.
+- **Robust to API limits:** tokens-per-minute pacing (reading the `x-ratelimit-*` headers), automatic splitting of oversized batches, smart waiting on rolling daily limits, and progress saved after every batch — you can stop and resume anytime.
+- **Structured, validated output:** every agent answers in schema-constrained JSON; missing IDs are requested again; a corrector that rewrites too much is ignored.
+- **Professional subtitle standard:** at most 2 lines × 42 characters and 17 characters per second; anything over the limit goes back to a shortening agent.
+
+## Reviewer comparison
+
+The reviewer is the step that weighs most on quality and the only one that depends on an external API. The [`comparar_revisores.py`](comparar_revisores.py) script runs **Mistral, Groq, Gemini and a local model (Ollama)** on exactly the same inputs and the same prompt, and measures time, tokens, cost and quality (automatic metrics + blind human evaluation).
+
+Each provider uses its own API features on equal footing: structured output with an API-validated schema (native on Gemini and Ollama, strict `json_schema` on Mistral and Groq, with automatic fallback if a model doesn't support it) and low reasoning effort where the model has it (gpt-oss on Groq, Gemini 3.x).
+
+<!-- RESULTS:START -->
+_Results in progress — the table is generated automatically by `python comparar_revisores.py --nome <episode> --avaliar --readme`._
+<!-- RESULTS:END -->
+
+**How quality is measured**
+
+| Metric | What it tells you |
+|---|---|
+| Within spec | % of lines with ≤ 2 lines of 42 characters and ≤ 17 chars/s after the shortener |
+| Flags | how many lines the reviewer marked as a genuine meaning doubt |
+| Glossary adherence | % of glossary-term occurrences translated as agreed |
+| Human score (1–5) | **blind** evaluation: versions appear shuffled, without the reviewer's name, on a sample that favors lines where the reviewers disagree |
+
+## Documentation
+
+The detailed documentation is in Portuguese; English versions are in [`docs/en/`](docs/en/).
+
+| File | Contents |
+|---|---|
+| [`docs/en/STEP_BY_STEP.md`](docs/en/STEP_BY_STEP.md) | Windows setup from scratch, usage, and the real problems that came up (with fixes) |
+| [`docs/en/DECISIONS.md`](docs/en/DECISIONS.md) | every design decision: the problem, the choice, and what was ruled out |
+| [`docs/en/PROMPTS.md`](docs/en/PROMPTS.md) | the exact text each agent receives (prompts are in Portuguese, with English translations) |
+
+## Installation
+
+Tested on Windows with Python 3.14, an RTX 3050 (4 GB) and 16 GB of RAM.
+
+```powershell
+git clone https://github.com/elleoliveir/legendador.git
+cd legendador
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12==9.*"   # Whisper on the GPU (optional)
+
+winget install Ollama.Ollama Gyan.FFmpeg
+ollama pull qwen3:4b
+```
+
+Copy `.env.exemplo` to `.env` and fill in the keys you'll use (all have a free tier):
+
+| Variable | Where to create it |
+|---|---|
+| `MISTRAL_API_KEY` | https://console.mistral.ai/api-keys |
+| `GROQ_API_KEY` | https://console.groq.com/keys |
+| `GEMINI_API_KEY` | https://aistudio.google.com/apikey |
+
+```powershell
+python traduzir.py --checar              # checks pipeline models, keys and ffmpeg
+python comparar_revisores.py --checar    # checks the four reviewers in the comparison
+```
+
+## Usage
+
+Commands and options are in Portuguese, matching the code.
+
+**Video with no subtitles at all** — generates Korean from the audio, translates it, and adds a PT-BR track to the MKV:
+
+```powershell
+python transcrever.py --video entrada\ep01.mkv --idioma ko --dicas "Jisoo, BLACKPINK" --traduzir --modo soft
+```
+
+**Video with official English subtitles** (the most common case) — English provides the timing, and Whisper's Korean comes in as the second source:
+
+```powershell
+python transcrever.py --video entrada\ep01.mkv --idioma ko
+python traduzir.py --ko saida\ep01.ko.srt --en entrada\ep01.en.srt --video entrada\ep01.mkv --modo soft
+```
+
+**Output** (`saida/`): `ep01.pt-BR.srt`, `ep01.relatorio.md` (flags, shortened lines, anything still over the limit) and the subtitled video.
+
+| Option | Effect |
+|---|---|
+| `--modo soft` | subtitle as a track in the MKV (instant, lossless) |
+| `--modo hard` | subtitle burned into the image (MP4, NVENC encoder with CPU fallback) |
+| `--refazer a\|b\|revisao\|tudo` | discards the saved progress of a step |
+| `--glossario file.yaml` | series-specific glossary |
+
+To download videos and subtitles, use [yt-dlp](https://github.com/yt-dlp/yt-dlp) — and only content you have the right to download.
+
+## Engineering decisions
+
+Summary below; the full reasoning is in [`docs/en/DECISIONS.md`](docs/en/DECISIONS.md).
+
+| Decision | Why |
+|---|---|
+| Local translators (`qwen3:4b`) + API reviewer | Translation is the bulk of the tokens (2× the episode); reviewing needs more intelligence but is a single pass. Local where it's heavy, API where it's critical. |
+| Models run **one at a time** | 4 GB of VRAM can't hold two loaded models. |
+| Audio extracted with ffmpeg, not faster-whisper's reader | Newer PyAV releases broke compatibility (`metadata_errors`); ffmpeg is already a dependency and its interface is stable. |
+| Word-level alignment, not subtitle-to-subtitle | Whisper and the official subtitles split lines in different places; matching subtitle to subtitle left half of the English lines without their Korean counterpart (208 → 123 empty lines in the test, almost all on-screen text). |
+| Tokens-per-minute pacing | Groq's free tier allows 8k tokens/min; instead of failing and waiting, the client estimates request size, tracks a 60 s window and the API headers, and splits batches that would never fit. |
+| Automatic fallback between providers | Free quotas run out mid-episode; progress is saved per batch and the reviewer continues on another provider. |
+| API-validated schema on every provider | Without it, models sometimes return malformed JSON and the request is repeated, wasting time and quota. Where the API refuses, the client falls back to a simpler format on its own. |
+| Same "low" reasoning for everyone | Reasoning models bill their thinking as output; leaving one at default and another at minimum would skew the cost and time comparison. |
+| Blind human evaluation | Automatic metrics don't measure naturalness; scoring without knowing which model produced each version avoids bias. |
+
+## Structure
+
+```
+traduzir.py              translation pipeline (alignment → translators → reviewer → checks → video)
+transcrever.py           subtitles from audio (Whisper)
+comparar_revisores.py    reviewer benchmark: cost, time, quality, blind evaluation
+config.yaml              models, limits, providers and prices
+glossario.yaml           adaptation rules (honorifics, tone, terms)
+nucleo/
+  alinhar.py             matches KO/EN lines by time (subtitle or word)
+  agentes.py             prompts and batched execution with resume
+  llm.py                 Ollama, Gemini and OpenAI-compatible clients; pacing, usage and fallback
+  qa.py                  line breaking, reading speed, overlaps
+  transcricao.py         Whisper, hallucination cleanup, pause-based cutting
+  video.py               softsub/hardsub with ffmpeg
+  simulado.py            fake model for tests
+tests/                   pytest (runs without GPU, network or keys)
+exemplos/                synthetic subtitles for tests and demos
+```
+
+## Tests
+
+```powershell
+pip install -r requirements-dev.txt
+pytest
+ruff check .
+```
+
+Tests use a simulated model and synthetic subtitles: they run in seconds, with no GPU, internet or keys. CI runs lint and tests on Python 3.11–3.13 on every push.
+
+## Known limitations
+
+- Music segments (openings, K-pop) and overlapping speech still need manual review.
+- Whisper's Korean has recognition errors on short interjections; that's why it is one of the sources, not the only one.
+- Free tiers change often; the limits in `config.yaml` reflect November 2026.
+
+## Responsible use
+
+This project produces **subtitle files**. Only download and use content you have the right to use, and don't redistribute third-party videos. No third-party video or subtitle is part of this repository.
+
+## License
+
+[MIT](LICENSE) © 2026 Adryele Oliveira

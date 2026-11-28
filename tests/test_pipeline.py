@@ -40,6 +40,8 @@ def test_comparacao_de_revisores_com_avaliacao_cega(projeto):
     tabela = (pasta / "comparacao.md").read_text(encoding="utf-8")
     assert "4.00 (n=" in tabela
     assert "| **alfa** |" in (projeto / "README.md").read_text(encoding="utf-8")
+    readme_en = (projeto / "README.en.md").read_text(encoding="utf-8")
+    assert "| **alfa** |" in readme_en and "Human score" in readme_en
 
 
 def test_provedor_medido_depois_entra_na_mesma_tabela(projeto):

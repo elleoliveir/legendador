@@ -1,5 +1,7 @@
 # Prompts dos agentes
 
+**Português** · [English](docs/en/PROMPTS.md)
+
 Todos os prompts ficam em [`nucleo/agentes.py`](nucleo/agentes.py). Os exemplos abaixo foram capturados do próprio código, com uma fala de exemplo e um glossário mínimo, para mostrar exatamente o que cada modelo recebe.
 
 Princípios comuns a todos:

@@ -1,5 +1,7 @@
 # Decisões de projeto
 
+**Português** · [English](docs/en/DECISIONS.md)
+
 Registro das escolhas que moldaram o Legendador, com o problema que cada uma resolve e o que foi deixado de lado. Ordem aproximada em que surgiram.
 
 ---

@@ -9,6 +9,8 @@
 ![Licença](https://img.shields.io/badge/licen%C3%A7a-MIT-green)
 ![Roda local](https://img.shields.io/badge/GPU-RTX%203050%204%20GB-76b900)
 
+**Português** · [English](README.en.md)
+
 </div>
 
 ---
@@ -29,7 +31,7 @@ flowchart LR
     KO --> AL{{Alinhamento<br/>palavra → fala}}
     AL --> TA[Tradutor A<br/>KO → PT<br/>qwen3:4b local]
     AL --> TB[Tradutor B<br/>EN → PT<br/>qwen3:4b local]
-    TA --> RV[Revisor<br/>Mistral · Groq · Gemini]
+    TA --> RV[Revisor<br/>Mistral · Groq · Gemini · Ollama]
     TB --> RV
     GL[(Glossário)] -.-> TA & TB & RV
     RV --> QA{{Checagem<br/>42 car/linha · 17 car/s}}

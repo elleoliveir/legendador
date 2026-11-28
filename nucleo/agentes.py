@@ -115,6 +115,30 @@ def processar_em_lotes(falas, tamanho, estado, chave_saida, func_lote, rotulo, s
     return feito
 
 
+# ------------------------------------------------------------- cache por origem
+
+def invalidar_alteradas(estado, chave, origens):
+    """Descarta traduções cujo texto de origem mudou (ou que não existem mais).
+
+    origens: {id_str: texto de origem atual}. Guarda em estado["fonte_<chave>"] o texto que gerou
+    cada tradução; sem isso, mudar o alinhamento ou a separação tela/fala deixaria traduções velhas
+    no cache. Devolve os ids descartados."""
+    feito = estado.setdefault(chave, {})
+    fonte = estado.setdefault(f"fonte_{chave}", {})
+    descartadas = [fid for fid in list(feito) if fonte.get(fid) != origens.get(fid)]
+    for fid in descartadas:
+        feito.pop(fid, None)
+        fonte.pop(fid, None)
+    return descartadas
+
+
+def _registrar_fontes(estado, chave, resultado, origens):
+    fonte = estado.setdefault(f"fonte_{chave}", {})
+    for fid in resultado:
+        fonte[str(fid)] = origens.get(str(fid))
+    return resultado
+
+
 # ------------------------------------------------------------------ tradutor
 
 def tradutor(cliente, idioma, falas, glossario, estado, salvar, tamanho_lote=20, contexto=3):
@@ -122,6 +146,10 @@ def tradutor(cliente, idioma, falas, glossario, estado, salvar, tamanho_lote=20,
     chave = f"traducao_{idioma}"
     por_indice = {f["id"]: i for i, f in enumerate(falas)}
     candidatas = [f for f in falas if f[idioma]]
+    origens = {str(f["id"]): f[idioma] for f in candidatas}
+    descartadas = invalidar_alteradas(estado, chave, origens)
+    if descartadas and len(descartadas) < len(origens):
+        print(f"  {len(descartadas)} traduções descartadas porque o texto de origem mudou.")
 
     sistema = (
         f"Você é tradutor(a) profissional de legendas de {nome_idioma} para português do Brasil.\n"
@@ -160,9 +188,9 @@ def tradutor(cliente, idioma, falas, glossario, estado, salvar, tamanho_lote=20,
 
         resp = cliente.gerar_json(sistema, "\n\n".join(partes), SCHEMA_TRADUCAO)
         validos = set(ids)
-        return {int(t["id"]): t["texto"].strip()
-                for t in resp.get("traducoes", [])
-                if int(t.get("id", -1)) in validos and t.get("texto", "").strip()}
+        return _registrar_fontes(estado, chave, {
+            int(t["id"]): t["texto"].strip() for t in resp.get("traducoes", [])
+            if int(t.get("id", -1)) in validos and t.get("texto", "").strip()}, origens)
 
     rotulo = f"Tradutor {'A' if idioma == 'ko' else 'B'} ({nome_idioma}→PT, {cliente.nome()})"
     return processar_em_lotes(candidatas, tamanho_lote, estado, chave, func_lote, rotulo, salvar)
@@ -308,7 +336,8 @@ def revisor(cliente, falas, glossario, estado, salvar, qa_cfg, tamanho_lote=40,
         return saida
 
     rotulo = f"Revisor ({cliente.nome()}, modo {modo})"
-    return processar_em_lotes(falas, tamanho_lote, estado, "revisao", func_lote, rotulo, salvar)
+    com_fala = [f for f in falas if trad_a.get(str(f["id"])) or trad_b.get(str(f["id"]))]
+    return processar_em_lotes(com_fala, tamanho_lote, estado, "revisao", func_lote, rotulo, salvar)
 
 
 def revisao_sem_revisor(falas, estado):
@@ -317,8 +346,8 @@ def revisao_sem_revisor(falas, estado):
     rev = estado.setdefault("revisao", {})
     for f in falas:
         fid = str(f["id"])
-        if fid not in rev:
-            texto = a.get(fid) or b.get(fid) or ""
+        if fid not in rev and (a.get(fid) or b.get(fid)):
+            texto = a.get(fid) or b.get(fid)
             rev[fid] = {"texto": texto, "escolha": "A" if fid in a else "B",
                         "alerta": False, "nota": ""}
     return rev

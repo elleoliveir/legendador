@@ -13,10 +13,9 @@ import sys
 import time
 from pathlib import Path
 
-import pysubs2
 import yaml
 
-from nucleo import agentes, qa, video
+from nucleo import agentes, qa, saida, tela, video
 from nucleo.alinhar import alinhar, resumo_alinhamento
 from nucleo.llm import criar_cliente
 from nucleo.util import carregar_env
@@ -81,6 +80,10 @@ def escrever_relatorio(caminho, nome, falas, estado, problemas, ajustes, tempos)
     L.append(f"- Falas com alerta (revisar manualmente): {len(alertas)}")
     L.append(f"- Falas encurtadas automaticamente: {len(encurtadas)}")
     L.append(f"- Falas ainda fora do padrão de tamanho/velocidade: {len(problemas)}")
+    rev_tela = estado.get("revisao_tela", {})
+    if rev_tela:
+        corrig = sum(1 for r in rev_tela.values() if r.get("corrigido"))
+        L.append(f"- Textos de tela (legenda no topo): {len(rev_tela)} — o revisor corrigiu {corrig}")
     L.append(f"- Tempos ajustados por sobreposição: {len(ajustes)}")
     L.append("- Tempo por etapa: " + ", ".join(f"{k} {v:.0f}s" for k, v in tempos.items()))
     L.append("")
@@ -89,6 +92,8 @@ def escrever_relatorio(caminho, nome, falas, estado, problemas, ajustes, tempos)
         fid = str(f["id"])
         r = rev.get(fid, {})
         s = [f"### #{f['id']} — {ms(f['inicio'])}{extra}"]
+        if f.get("tela"):
+            s.append(f"- **Tela:** {f['tela']} → {estado.get('revisao_tela', {}).get(fid, {}).get('texto', '')}")
         if f["ko"]:
             s.append(f"- **KO:** {f['ko']}")
         if f["en"]:
@@ -189,13 +194,21 @@ def main():
         print("   Coreano do Whisper: distribuindo palavra por palavra nas falas em inglês.")
     falas = alinhar(args.ko, args.en, base=base, palavras_ko=palavras_ko)
     ajustes = qa.corrigir_tempos(falas) if qa_cfg.get("corrigir_sobreposicao", True) else []
+    tcfg = cfg.get("tela", {})
+    if tcfg.get("separar", True):
+        tela.separar_camadas(falas)
     total, sem_ko, sem_en = resumo_alinhamento(falas)
+    n_tela = sum(1 for f in falas if f.get("tela"))
+    n_so_tela = sum(1 for f in falas if f.get("tela") and not f["ko"] and not f["en"])
     print(f"   {total} falas (base: {cfg.get('legenda_base', 'ko')}). "
           f"Sem KO: {sem_ko}. Sem EN: {sem_en}. Tempos ajustados: {len(ajustes)}.")
+    if n_tela:
+        print(f"   Texto de tela separado da fala em {n_tela} falas ({n_so_tela} só com texto de tela).")
     (pasta_trab / "alinhamento.json").write_text(
         json.dumps(falas, ensure_ascii=False, indent=1), encoding="utf-8")
 
     # 2-3. Tradutores (rodam um depois do outro para caber na VRAM)
+    antes = {k: dict(estado.get(k, {})) for k in ("traducao_ko", "traducao_en", "traducao_tela")}
     t = time.time()
     if args.ko:
         c = cfg["tradutor_ko"]
@@ -208,9 +221,28 @@ def main():
         agentes.tradutor(criar_cliente(c), "en", falas, glossario, estado, salvar,
                          tamanho_lote=c.get("tamanho_lote", 20))
     tempos["tradutor B"] = time.time() - t
+    t = time.time()
+    if any(f.get("tela") for f in falas):
+        c = cfg["tradutor_en"] if args.en else cfg["tradutor_ko"]
+        tela.tradutor_tela(criar_cliente(c), falas, glossario, estado, salvar,
+                           tamanho_lote=c.get("tamanho_lote", 20))
+    tempos["tradutor de tela"] = time.time() - t
+
+    # traduções que mudaram invalidam a revisão daquelas falas
+    def _mudaram(chaves):
+        ids = set()
+        for k in chaves:
+            agora = estado.get(k, {})
+            ids |= {fid for fid in set(antes[k]) | set(agora) if antes[k].get(fid) != agora.get(fid)}
+        return ids
+    for fid in _mudaram(("traducao_ko", "traducao_en")):
+        estado.get("revisao", {}).pop(fid, None)
+    for fid in _mudaram(("traducao_tela",)):
+        estado.get("revisao_tela", {}).pop(fid, None)
+    salvar()
 
     if args.sem_revisor:
-        print("\nTraduções A e B prontas (revisor pulado). Próximo passo: "
+        print("\nTraduções prontas (revisor pulado). Próximo passo: "
               f"python comparar_revisores.py --nome {nome}")
         return
 
@@ -225,15 +257,19 @@ def main():
                         tamanho_lote=rcfg.get("tamanho_lote", 40),
                         modo=rev_cfg.get("modo", "economico"),
                         limiar_triagem=rev_cfg.get("limiar_triagem", 0.9))
+        tela.revisor_tela(cliente_rev, falas, glossario, estado, salvar,
+                          tamanho_lote=rcfg.get("tamanho_lote", 40), modo=rev_cfg.get("modo", "economico"))
     else:
         agentes.revisao_sem_revisor(falas, estado)
+        tela.tela_sem_revisor(falas, estado)
         salvar()
     tempos["revisor"] = time.time() - t
 
     # 5. Checagem automática + encurtador
     t = time.time()
-    textos = {fid: r["texto"] for fid, r in estado["revisao"].items()}
-    _, problemas = qa.checar(falas, textos, qa_cfg)
+    textos = {fid: r["texto"] for fid, r in estado.get("revisao", {}).items()}
+    com_fala = [f for f in falas if textos.get(str(f["id"]))]   # o texto de tela nunca é encurtado
+    _, problemas = qa.checar(com_fala, textos, qa_cfg)
     if problemas and qa_cfg.get("encurtar_automatico", True):
         longas = [f for f in falas if str(f["id"]) in problemas and textos.get(str(f["id"]))]
         print(f"5. {len(longas)} falas fora do padrão; pedindo versões mais curtas...")
@@ -241,18 +277,14 @@ def main():
         agentes.encurtar(cli, longas, estado, salvar, qa_cfg, glossario,
                          tamanho_lote=rcfg.get("tamanho_lote_encurtar", 25))
         textos = {fid: r["texto"] for fid, r in estado["revisao"].items()}
-    linhas, problemas = qa.checar(falas, textos, qa_cfg)
+    _, problemas = qa.checar(com_fala, textos, qa_cfg)
     tempos["checagem"] = time.time() - t
 
-    # Saída: SRT + relatório
-    subs = pysubs2.SSAFile()
-    for f in falas:
-        fid = str(f["id"])
-        if not textos.get(fid):
-            continue
-        subs.append(pysubs2.SSAEvent(start=f["inicio"], end=f["fim"], text=r"\N".join(linhas[fid])))
+    # Saída: SRT (fala embaixo, texto de tela no topo) + relatório
+    eventos = saida.montar_eventos(falas, estado.get("revisao", {}), estado.get("revisao_tela", {}),
+                                   qa_cfg, tcfg.get("posicao", "topo"))
     arq_srt = pasta_saida / f"{nome}.pt-BR.srt"
-    subs.save(str(arq_srt), encoding="utf-8", format_="srt")
+    saida.escrever_srt(eventos, arq_srt)
     arq_rel = pasta_saida / f"{nome}.relatorio.md"
     escrever_relatorio(arq_rel, nome, falas, estado, problemas, ajustes, tempos)
     print(f"\nLegenda: {arq_srt}\nRelatório: {arq_rel}")
@@ -262,17 +294,17 @@ def main():
     if args.video and modo != "nenhum":
         vcfg = cfg.get("video", {})
         if modo == "soft":
-            saida = pasta_saida / f"{nome}.pt-BR.mkv"
+            arq_video = pasta_saida / f"{nome}.pt-BR.mkv"
             print("6. Adicionando a faixa de legenda ao vídeo (softsub)...")
-            video.softsub(args.video, arq_srt, saida)
+            video.softsub(args.video, arq_srt, arq_video)
         else:
-            saida = pasta_saida / f"{nome}.pt-BR.legendado.mp4"
+            arq_video = pasta_saida / f"{nome}.pt-BR.legendado.mp4"
             print("6. Gravando a legenda na imagem (hardsub)...")
-            video.hardsub(args.video, arq_srt, saida, encoder=vcfg.get("encoder", "h264_nvenc"),
+            video.hardsub(args.video, arq_srt, arq_video, encoder=vcfg.get("encoder", "h264_nvenc"),
                           estilo=vcfg.get("estilo"))
-        print(f"Vídeo: {saida}")
+        print(f"Vídeo: {arq_video}")
 
-    n_alerta = sum(1 for r in estado["revisao"].values() if r.get("alerta"))
+    n_alerta = sum(1 for r in estado.get("revisao", {}).values() if r.get("alerta"))
     print(f"\nPronto. {n_alerta} falas com alerta e {len(problemas)} fora do padrão — veja o relatório.")
 
 

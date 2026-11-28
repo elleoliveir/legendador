@@ -63,6 +63,11 @@ revisao:
   modo: economico            # economico: triagem sem IA + revisor só escreve o que muda | completo
   limiar_triagem: 0.9        # A e B com 90% ou mais de semelhança (e glossário ok) são aceitas sem IA
 
+# Texto de tela x fala: [títulos], (comentários) e notas que a edição coloca no vídeo
+tela:
+  separar: true              # tira [..] e (..) da fala; traduz e revisa à parte; nunca encurta
+  posicao: topo              # topo = legenda própria no topo da tela ({\an8}) | junto = 1ª linha da fala
+
 # Checagem automática (sem IA)
 qa:
   max_linhas: 2

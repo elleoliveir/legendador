@@ -49,6 +49,7 @@ flowchart LR
 - **Custo zero, hardware modesto:** tradutores rodam localmente num notebook com RTX 3050 de 4 GB; o revisor usa camadas gratuitas de API, com **troca automática de provedor** quando uma cota acaba.
 - **Robusto a limites de API:** controle de ritmo por tokens/minuto (lendo os cabeçalhos `x-ratelimit-*`), divisão automática de lotes grandes demais, espera inteligente em limites diários móveis e progresso salvo a cada lote — dá para interromper e continuar.
 - **Saída estruturada e validada:** todos os agentes respondem em JSON com schema; IDs que faltam são pedidos de novo; um corretor que reescreve demais é ignorado.
+- **Texto de tela separado da fala:** títulos e comentários da edição (`[Jogo de aquecimento]`, `(Rindo muito)`) saem numa legenda própria no topo da tela, traduzidos e revisados à parte e nunca encurtados; a fala fica embaixo, com o limite de leitura só para ela.
 - **Revisão econômica:** uma triagem sem IA aceita as falas em que as duas traduções já concordam, e o revisor só escreve texto quando muda algo — menos tempo no modelo local e menos cota nas APIs.
 - **Padrão de legenda profissional:** máx. 2 linhas × 42 caracteres e 17 caracteres por segundo; o que estoura volta para o agente encurtar.
 
@@ -148,6 +149,7 @@ Resumo abaixo; o raciocínio completo está em [`DECISOES.md`](DECISOES.md).
 | Reserva automática entre provedores | Cotas gratuitas acabam no meio do episódio; o progresso é salvo por lote e o revisor continua em outro provedor. |
 | Schema validado pela API em todos os provedores | Sem isso, o modelo às vezes devolve JSON fora do formato e o pedido é repetido, gastando tempo e cota. Onde a API não aceita, o cliente recua sozinho para um formato mais simples. |
 | Raciocínio "low" igual para todos | Modelos que "pensam" cobram esse pensamento como saída; deixar um no padrão e outro no mínimo distorceria custo e tempo da comparação. |
+| Texto de tela e fala em camadas separadas | A legenda oficial junta as duas na mesma linha, mas o Whisper só ouve a fala. Misturadas, o revisor perdia o texto de tela ao escolher a tradução do coreano e o encurtador o cortava para caber no limite (34 de 95 sumiram na primeira rodada). Separadas, cada camada segue o próprio fluxo, e o texto de tela vai para o topo com `{\an8}`, padrão dos streamings. |
 | Revisão econômica (triagem + saída mínima) | Num modelo local, o que custa tempo é o texto gerado: o revisor reescrevia a legenda inteira mesmo quando só escolhia A ou B (~50 tokens por fala; quase 1 h num vídeo de 15 min com o `qwen3:8b`). Agora ele devolve só a escolha, e as falas em que A e B já concordam nem vão ao modelo. A triagem é determinística, então é igual para todos os revisores. |
 | Contexto de 4096 no Ollama | Com 4 GB de VRAM, o contexto (KV cache) disputa espaço com o modelo; um contexto menor deixa mais camadas na GPU. A comparação registra quanto do modelo ficou na placa. |
 | Avaliação humana cega | Métricas automáticas não medem naturalidade; notas sem saber qual modelo produziu cada versão evitam viés. |
@@ -165,6 +167,8 @@ nucleo/
   agentes.py             prompts e execução em lotes com retomada
   llm.py                 clientes Ollama, Gemini, OpenAI-compatível; ritmo, uso e reserva
   qa.py                  quebra de linha, velocidade de leitura, sobreposição
+  tela.py                separa texto de tela e fala; tradutor e revisor de tela
+  saida.py               legenda final (fala embaixo, tela no topo com {\an8})
   transcricao.py         Whisper, limpeza de alucinações, corte por pausa
   video.py               softsub/hardsub com ffmpeg
   simulado.py            modelo falso para testes

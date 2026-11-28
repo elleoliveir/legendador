@@ -93,6 +93,22 @@ To compare Mistral, Groq, Gemini and Ollama:
 
 **Ruled out for now.** Swapping the local reviewer for `qwen3:4b`, which fits entirely on the GPU: left for a comparison among local models only.
 
-## 13. No third-party content in the repository
+## 13. On-screen text and speech as separate layers
+
+**Problem.** Official subtitles of Korean shows put the text the editors place on the image and the speech on the same line: "[Warm-up game] This is a game I've never seen before". Whisper only hears speech, so translation A (from Korean) never had the on-screen text. In the first Ollama run, 34 of the 95 lines with on-screen text lost it: the reviewer picked A, or the shortener cut the on-screen text to fit the reading limit, sometimes changing the meaning.
+
+**Decision.**
+- **Split during alignment:** everything inside `[...]` or `(...)` becomes the on-screen layer (including brackets opened on one line and closed on the next); the rest is speech.
+- **Speech:** follows the normal flow (two translations, triage, reviewer, shortener), now without on-screen text interfering with the A/B comparison and the character limit.
+- **On-screen text:** translated only from the subtitle it came from (there's no spoken version to compare against) and checked by its own reviewer, in the same economy mode; never shortened.
+- **Output:** on-screen text becomes its own subtitle at the top of the screen (`{\an8}`), with the same timing as the speech, as streaming services do for text shown in the image. `pysubs2` strips that tag, so the SRT is written by our own function. `tela.posicao: junto` keeps it in the same subtitle for those who prefer.
+
+**Cache that tracks the source.** Splitting the layers changes the source text of many lines. Translations now store the text that produced them; if the source changes, the translation is redone and that line's review is discarded. Without this, the old translation (with on-screen text) would stay cached.
+
+**Result on the test video.** 188 of the 417 lines have on-screen text (144 are on-screen text only); the remaining speech gets the Korean fitted word by word.
+
+**Next step.** Videos without official subtitles have no on-screen text at all, because Whisper doesn't see the image. Reading text from the image (OCR on video frames, or a vision model) is a separate project.
+
+## 14. No third-party content in the repository
 
 Videos, official subtitles, translations of the test episode and the evaluation spreadsheet stay out of Git (`.gitignore`). The repository publishes code, metrics and the comparison table. Tests use synthetic subtitles written for the project.

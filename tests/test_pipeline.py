@@ -81,3 +81,16 @@ def test_sem_revisor_gera_so_as_traducoes(projeto):
     assert "revisor pulado" in saida
     estado = json.loads((projeto / "trabalho" / "demo" / "estado.json").read_text(encoding="utf-8"))
     assert estado["traducao_ko"] and estado["traducao_en"] and "revisao" not in estado
+
+
+def test_texto_de_tela_vai_para_o_topo_e_nao_entra_na_fala(projeto):
+    (projeto / "exemplos" / "tela.en.srt").write_text(
+        "1\n00:00:01,000 --> 00:00:03,000\n[Warm-up game] This is a game I've never seen\n\n"
+        "2\n00:00:03,500 --> 00:00:05,000\n[Akinator]\n\n"
+        "3\n00:00:05,500 --> 00:00:07,000\nYes\n", encoding="utf-8")
+    rodar(projeto, "traduzir.py", "--en", "exemplos/tela.en.srt")
+    srt = (projeto / "saida" / "tela.pt-BR.srt").read_text(encoding="utf-8")
+    assert "{\\an8}[PT] [Warm-up game]" in srt and "{\\an8}[PT] [Akinator]" in srt
+    assert "\n[PT] This is a game" in srt                       # a fala sai sem o texto de tela
+    estado = json.loads((projeto / "trabalho" / "tela" / "estado.json").read_text(encoding="utf-8"))
+    assert "2" not in estado["revisao"] and estado["revisao_tela"]["2"]["texto"] == "[PT] [Akinator]"

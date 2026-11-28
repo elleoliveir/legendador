@@ -96,6 +96,8 @@ python transcrever.py --video entrada\ID.mkv --idioma ko --traduzir --modo soft
 python traduzir.py --ko entrada\ID.ko.srt --en entrada\ID.en.srt --video entrada\ID.mkv --modo soft
 ```
 
+O texto de tela da legenda oficial (`[...]`, `(...)`) sai numa legenda própria no topo da tela; a fala fica embaixo. Para manter tudo na mesma legenda, use `tela: posicao: junto` no `config.yaml`.
+
 O resultado fica em `saida\`. Comece pelo `ID.relatorio.md`: ele lista as falas em que o revisor ficou em dúvida, com o coreano, o inglês e as duas traduções lado a lado.
 
 ## 6. Problemas que já aconteceram

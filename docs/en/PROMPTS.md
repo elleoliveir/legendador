@@ -196,3 +196,62 @@ FALAS (em ordem):
 
 Responda só com JSON: {"traducoes": [{"id": <id>, "texto": "<fala corrigida>"}]}
 ```
+
+## 5. On-screen text translator and reviewer
+
+Text the editors place on the image (`[titles]`, `(comments)`) is split from speech during alignment and follows its own flow: a single translation (there's no spoken version to compare against), checked by a reviewer in the same economy mode. It never goes through the shortener and comes out as its own subtitle at the top of the screen. The translator uses Translator B's local model; the reviewer uses the same model as the speech reviewer.
+
+**On-screen translator (system, as sent)**
+
+```text
+Você traduz para o português do Brasil textos de tela de vídeos: as legendas que a edição coloca na imagem (títulos de quadro, comentários, notas e reações, comuns em programas de variedades coreanos).
+Regras:
+- Mantenha os colchetes [ ] e parênteses ( ) exatamente como no original, um bloco para cada.
+- Seja conciso e natural, no tom divertido de programa de variedades.
+- Nomes de jogos, programas e músicas que estejam em inglês no original continuam em inglês.
+- Siga o glossário quando houver.
+- Não explique, não acrescente nada. Devolva uma tradução para cada id.
+```
+
+**On-screen translator (system, English translation)**
+
+```text
+You translate on-screen text from videos into Brazilian Portuguese: the captions the editors place on the image (segment titles, comments, notes and reactions, common in Korean variety shows).
+Rules:
+- Keep brackets [ ] and parentheses ( ) exactly as in the original, one block each.
+- Be concise and natural, in the playful tone of a variety show.
+- Names of games, shows and songs that are in English in the original stay in English.
+- Follow the glossary when there is one.
+- Don't explain, don't add anything. Return one translation for each id.
+```
+
+**On-screen reviewer (system, as sent)**
+
+```text
+Você revisa a tradução para o português do Brasil de textos de tela de vídeos (títulos, comentários e notas que a edição coloca na imagem).
+Confira cada tradução contra o original: sentido, naturalidade, glossário, e se os colchetes [ ] e parênteses ( ) foram mantidos.
+Se a tradução já estiver boa, devolva 'texto' VAZIO. Só escreva em 'texto' quando precisar corrigir alguma coisa.
+Devolva um item para cada id.
+```
+
+**On-screen reviewer (system, English translation)**
+
+```text
+You review Brazilian Portuguese translations of on-screen text from videos (titles, comments and notes the editors place on the image).
+Check each translation against the original: meaning, naturalness, glossary, and whether brackets [ ] and parentheses ( ) were kept.
+If the translation is already good, return an EMPTY 'texto'. Only write in 'texto' when something needs fixing.
+Return one item for each id.
+```
+
+**On-screen reviewer (user message, example)**
+
+```text
+TEXTOS DE TELA:
+[
+{
+"id": 12,
+"original": "[Warm-up game]",
+"traducao": "[Jogo de aquecimento]"
+}
+]
+```

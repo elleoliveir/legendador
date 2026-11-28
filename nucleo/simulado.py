@@ -36,6 +36,8 @@ class Simulado(ClienteBase):
     def _responder(self, usuario, schema):
         m = re.search(r"\[\s*\{", usuario)
         itens = json.JSONDecoder().raw_decode(usuario[m.start():])[0] if m else []
+        if "telas" in schema["properties"]:                  # revisor de tela: aprova tudo
+            return {"telas": [{"id": i["id"], "texto": ""} for i in itens]}
         if "revisoes" in schema["properties"]:
             return {"revisoes": [
                 {"id": i["id"],

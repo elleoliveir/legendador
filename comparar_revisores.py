@@ -19,9 +19,7 @@ import sys
 import time
 from pathlib import Path
 
-import pysubs2
-
-from nucleo import agentes, qa
+from nucleo import agentes, qa, saida, tela
 from nucleo.llm import criar_cliente
 from nucleo.util import carregar_env
 
@@ -47,9 +45,14 @@ def aderencia_glossario(falas, textos, glossario):
     return (acertos / total * 100) if total else None
 
 
-def medir_qualidade(falas, revisao, qa_cfg, glossario, problemas_antes):
+def medir_qualidade(falas, revisao, qa_cfg, glossario, problemas_antes, revisao_tela=None):
     textos = {fid: r["texto"] for fid, r in revisao.items()}
-    _, problemas = qa.checar(falas, textos, qa_cfg)
+    telas = [f for f in falas if f.get("tela") or "[" in f.get("en", "")]
+    # métrica comparável com rodadas antigas (sem separação): o texto de tela chegou à legenda final?
+    preservadas = sum(1 for f in telas if (revisao_tela or {}).get(str(f["id"]), {}).get("texto")
+                      or "[" in textos.get(str(f["id"]), ""))
+    falas = [f for f in falas if f.get("ko") or f.get("en")]          # só falas com fala
+    _, problemas = qa.checar([f for f in falas if textos.get(str(f["id"]))], textos, qa_cfg)
     escolhas = {}
     for r in revisao.values():
         escolhas[r.get("escolha", "?")] = escolhas.get(r.get("escolha", "?"), 0) + 1
@@ -63,6 +66,9 @@ def medir_qualidade(falas, revisao, qa_cfg, glossario, problemas_antes):
         "encurtadas": sum(1 for r in revisao.values() if "texto_antes_de_encurtar" in r),
         "escolhas": escolhas,
         "aderencia_glossario_pct": aderencia_glossario(falas, textos, glossario),
+        "telas": len(telas),
+        "telas_preservadas": preservadas,
+        "telas_corrigidas": sum(1 for r in (revisao_tela or {}).values() if r.get("corrigido")),
     }
 
 
@@ -77,9 +83,9 @@ def custo(uso, cfg):
 
 def _assinatura_entradas(falas, base_estado, rev_cfg=None):
     """Identifica entradas e modo de revisão; se mudarem (ex.: --refazer a), a revisão salva não vale."""
-    dados = json.dumps([[f["id"], f["ko"], f["en"]] for f in falas] +
+    dados = json.dumps([[f["id"], f["ko"], f["en"], f.get("tela", "")] for f in falas] +
                        [base_estado.get("traducao_ko", {}), base_estado.get("traducao_en", {}),
-                        rev_cfg or {}],
+                        base_estado.get("traducao_tela", {}), rev_cfg or {}],
                        ensure_ascii=False, sort_keys=True)
     return hashlib.sha256(dados.encode("utf-8")).hexdigest()[:16]
 
@@ -120,7 +126,8 @@ def rodar_revisor(nome_prov, pcfg, falas, base_estado, glossario, qa_cfg, pasta,
     if estado is None:
         estado = {"_assinatura": assinatura, "_medicao": {},
                   "traducao_ko": base_estado.get("traducao_ko", {}),
-                  "traducao_en": base_estado.get("traducao_en", {})}
+                  "traducao_en": base_estado.get("traducao_en", {}),
+                  "traducao_tela": base_estado.get("traducao_tela", {})}
     medicao = estado.setdefault("_medicao", {})
     medicao["sessoes"] = medicao.get("sessoes", 0) + 1
 
@@ -142,6 +149,20 @@ def rodar_revisor(nome_prov, pcfg, falas, base_estado, glossario, qa_cfg, pasta,
         _somar_uso(medicao, _diferenca(cliente.uso, uso_antes), time.time() - t0, "revisao")
         salvar()
 
+    # 1b. textos de tela (fonte única; conta no tempo de revisão)
+    completo = True
+    if estado.get("traducao_tela"):
+        t1, uso_antes = time.time(), dict(cliente.uso)
+        try:
+            tela.revisor_tela(cliente, falas, glossario, estado, salvar,
+                              tamanho_lote=pcfg.get("tamanho_lote", 40), modo=rev_cfg.get("modo", "economico"))
+        except Exception as e:
+            completo = False
+            print(f"  {nome_prov}: a revisão dos textos de tela parou ({str(e)[:150]}).")
+        finally:
+            _somar_uso(medicao, _diferenca(cliente.uso, uso_antes), time.time() - t1, "revisao")
+            salvar()
+
     if hasattr(cliente, "gpu_pct"):
         pct = cliente.gpu_pct()
         if pct is not None:
@@ -149,12 +170,12 @@ def rodar_revisor(nome_prov, pcfg, falas, base_estado, glossario, qa_cfg, pasta,
             print(f"  {nome_prov}: {pct:.0f}% do modelo estava na GPU.")
 
     textos = {fid: r["texto"] for fid, r in estado["revisao"].items()}
-    _, problemas = qa.checar(falas, textos, qa_cfg)
+    com_fala = [f for f in falas if textos.get(str(f["id"]))]
+    _, problemas = qa.checar(com_fala, textos, qa_cfg)
     if "problemas_antes" not in medicao:
         medicao["problemas_antes"] = len(problemas)
 
     # 2. encurtador (complementar): se a cota acabar aqui, a revisão já medida não se perde
-    completo = True
     longas = [f for f in falas if str(f["id"]) in problemas and textos.get(str(f["id"]))
               and "texto_antes_de_encurtar" not in estado["revisao"][str(f["id"])]]
     if longas:
@@ -195,18 +216,14 @@ def rodar_revisor(nome_prov, pcfg, falas, base_estado, glossario, qa_cfg, pasta,
         "custo_se_pago_usd": c,
         "custo_por_hora_video_usd": (c / duracao_min * 60) if c is not None and duracao_min else None,
         "duracao_video_min": round(duracao_min, 1),
-        **medir_qualidade(falas, estado["revisao"], qa_cfg, glossario, medicao["problemas_antes"]),
+        **medir_qualidade(falas, estado["revisao"], qa_cfg, glossario, medicao["problemas_antes"],
+                          estado.get("revisao_tela", {})),
     }
     arq_metricas.write_text(json.dumps(metricas, ensure_ascii=False, indent=1), encoding="utf-8")
 
-    # legenda final deste revisor
-    linhas, _ = qa.checar(falas, {fid: r["texto"] for fid, r in estado["revisao"].items()}, qa_cfg)
-    subs = pysubs2.SSAFile()
-    for f in falas:
-        fid = str(f["id"])
-        if estado["revisao"].get(fid, {}).get("texto"):
-            subs.append(pysubs2.SSAEvent(start=f["inicio"], end=f["fim"], text=r"\N".join(linhas[fid])))
-    subs.save(str(pasta_p / "legenda.pt-BR.srt"), encoding="utf-8", format_="srt")
+    # legenda final deste revisor (fala embaixo, texto de tela no topo)
+    saida.escrever_srt(saida.montar_eventos(falas, estado["revisao"], estado.get("revisao_tela", {}),
+                                            qa_cfg), pasta_p / "legenda.pt-BR.srt")
     print(f"  {nome_prov}: {metricas['tempo_total_s']:.0f}s, {metricas['requisicoes']} requisições, "
           f"{metricas['tokens_entrada'] + metricas['tokens_saida']} tokens"
           f"{'' if completo else ' (encurtador incompleto)'}.")
@@ -299,6 +316,12 @@ def _detalhe(m, t=None):
     return f"<br><sub>{' · '.join(partes)}</sub>" if partes else ""
 
 
+def _tela(m):
+    if not m.get("telas"):
+        return "—"
+    return f"{m['telas_preservadas']}/{m['telas']}"
+
+
 def _milhar(n, idioma="pt"):
     return f"{n:,}".replace(",", ".") if idioma == "pt" else f"{n:,}"
 
@@ -315,7 +338,8 @@ TEXTOS = {
                  "do `qwen3:4b` local). Revisão no modo `{modo}`{triagem}.",
         "cab": ["Revisor", "Modelo", "Tempo total", "Espera por limites", "Requisições",
                 "Tokens (entrada / saída)", "Custo real", "Custo se fosse pago", "Custo por hora de vídeo",
-                "Dentro do padrão", "Alertas", "Aderência ao glossário", "Nota humana (1–5)"],
+                "Dentro do padrão", "Alertas", "Aderência ao glossário", "Texto de tela preservado",
+                "Nota humana (1–5)"],
         "pendente": "pendente", "raciocinio": "raciocínio", "desligado": "desligado",
         "incompleto": "<sub>(encurtador incompleto)</sub>", "gpu": "na GPU",
         "notas": [
@@ -334,7 +358,8 @@ TEXTOS = {
                  "and B from local `qwen3:4b`). Review mode: `{modo}`{triagem}.",
         "cab": ["Reviewer", "Model", "Total time", "Waiting on limits", "Requests",
                 "Tokens (input / output)", "Actual cost", "Cost if paid", "Cost per hour of video",
-                "Within spec", "Flags", "Glossary adherence", "Human score (1–5)"],
+                "Within spec", "Flags", "Glossary adherence", "On-screen text kept",
+                "Human score (1–5)"],
         "pendente": "pending", "raciocinio": "reasoning", "desligado": "off",
         "incompleto": "<sub>(shortener incomplete)</sub>", "gpu": "on GPU",
         "notas": [
@@ -380,6 +405,7 @@ def montar_tabela(metricas, notas, nome, idioma="pt"):
             f"| {'local' if m.get('local') else _usd(m['custo_por_hora_video_usd'])} "
             f"| {m['dentro_padrao_pct']:.0f}% | {m['alertas']} "
             f"| {'—' if ader is None else f'{ader:.0f}%'} "
+            f"| {_tela(m)} "
             f"| {t['pendente'] if not nota else f'{nota[0]:.2f} (n={nota[1]})'} |")
     return "\n".join(L + [""] + t["notas"])
 

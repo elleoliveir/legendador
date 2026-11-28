@@ -49,6 +49,7 @@ flowchart LR
 - **Zero cost, modest hardware:** translators run locally on a laptop with a 4 GB RTX 3050; the reviewer uses free API tiers, with **automatic provider fallback** when a quota runs out.
 - **Robust to API limits:** tokens-per-minute pacing (reading the `x-ratelimit-*` headers), automatic splitting of oversized batches, smart waiting on rolling daily limits, and progress saved after every batch — you can stop and resume anytime.
 - **Structured, validated output:** every agent answers in schema-constrained JSON; missing IDs are requested again; a corrector that rewrites too much is ignored.
+- **On-screen text separated from speech:** titles and editing captions (`[Warm-up game]`, `(Laughing hard)`) come out as their own subtitle at the top of the screen, translated and reviewed separately and never shortened; speech stays at the bottom, with the reading limit applied only to it.
 - **Economy review:** a non-AI triage accepts lines where both translations already agree, and the reviewer only writes text when something changes — less time on the local model and less quota on the APIs.
 - **Professional subtitle standard:** at most 2 lines × 42 characters and 17 characters per second; anything over the limit goes back to a shortening agent.
 
@@ -152,6 +153,7 @@ Summary below; the full reasoning is in [`docs/en/DECISIONS.md`](docs/en/DECISIO
 | Automatic fallback between providers | Free quotas run out mid-episode; progress is saved per batch and the reviewer continues on another provider. |
 | API-validated schema on every provider | Without it, models sometimes return malformed JSON and the request is repeated, wasting time and quota. Where the API refuses, the client falls back to a simpler format on its own. |
 | Same "low" reasoning for everyone | Reasoning models bill their thinking as output; leaving one at default and another at minimum would skew the cost and time comparison. |
+| On-screen text and speech as separate layers | The official subtitles put both on the same line, but Whisper only hears speech. Mixed, the reviewer lost the on-screen text when picking the Korean-based translation and the shortener cut it to fit the limit (34 of 95 disappeared in the first run). Separated, each layer follows its own flow, and on-screen text goes to the top with `{\an8}`, the streaming-service convention. |
 | Economy review (triage + minimal output) | On a local model, generated text is what costs time: the reviewer rewrote the whole subtitle even when it just picked A or B (~50 tokens per line; almost 1 h for a 15-minute video with `qwen3:8b`). Now it returns only the choice, and lines where A and B already agree never reach the model. The triage is deterministic, so it's the same for every reviewer. |
 | 4096 context on Ollama | With 4 GB of VRAM, the context (KV cache) competes with the model for space; a smaller context leaves more layers on the GPU. The comparison records how much of the model stayed on the card. |
 | Blind human evaluation | Automatic metrics don't measure naturalness; scoring without knowing which model produced each version avoids bias. |
@@ -169,6 +171,8 @@ nucleo/
   agentes.py             prompts and batched execution with resume
   llm.py                 Ollama, Gemini and OpenAI-compatible clients; pacing, usage and fallback
   qa.py                  line breaking, reading speed, overlaps
+  tela.py                splits on-screen text from speech; on-screen translator and reviewer
+  saida.py               final subtitles (speech at the bottom, on-screen text at the top with {\an8})
   transcricao.py         Whisper, hallucination cleanup, pause-based cutting
   video.py               softsub/hardsub with ffmpeg
   simulado.py            fake model for tests

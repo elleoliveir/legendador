@@ -93,6 +93,22 @@ Para comparar Mistral, Groq, Gemini e Ollama:
 
 **Descartado por enquanto.** Trocar o revisor local pelo `qwen3:4b`, que cabe inteiro na GPU: fica para uma comparação só entre modelos locais.
 
-## 13. Nada de conteúdo de terceiros no repositório
+## 13. Texto de tela e fala em camadas separadas
+
+**Problema.** As legendas oficiais de programas coreanos juntam na mesma linha o texto que a edição coloca na imagem e a fala: "[Jogo de aquecimento] Este é um jogo que nunca vi antes". O Whisper só ouve a fala, então a tradução A (do coreano) nunca tinha o texto de tela. Na primeira rodada com o Ollama, 34 das 95 falas com texto de tela o perderam: o revisor escolhia A, ou o encurtador cortava o texto de tela para caber no limite de leitura, às vezes mudando o sentido ("[No momento da gravação] (6 meses desde o debut solista)" virou "Pergunta 6 meses depois do debut").
+
+**Decisão.**
+- **Separar no alinhamento:** tudo entre `[...]` ou `(...)` vira a camada de tela (inclusive colchetes abertos numa linha e fechados na seguinte); o resto é a fala.
+- **Fala:** segue o fluxo normal (duas traduções, triagem, revisor, encurtador), agora sem o texto de tela atrapalhando a comparação entre A e B e o limite de caracteres.
+- **Tela:** traduzida só a partir da legenda de onde veio (não existe versão falada para comparar) e conferida por um revisor próprio, no mesmo modo econômico; nunca é encurtada.
+- **Saída:** o texto de tela vira uma legenda própria no topo da tela (`{\an8}`), com o mesmo tempo da fala, como fazem os streamings para texto que aparece na imagem. O `pysubs2` remove essa tag, então o SRT é escrito por uma função própria. Há a opção `tela.posicao: junto` para quem preferir na mesma legenda.
+
+**Cache que acompanha a origem.** Separar as camadas muda o texto de origem de muitas falas. As traduções agora guardam o texto que as gerou; se a origem mudar, a tradução é refeita e a revisão daquela fala é descartada. Sem isso, a tradução antiga (com o texto de tela) continuaria no cache.
+
+**Resultado no vídeo de teste.** 188 das 417 falas têm texto de tela (144 só texto de tela); a fala restante fica com o coreano encaixado palavra por palavra.
+
+**Próximo passo.** Vídeos sem legenda oficial não têm texto de tela nenhum, porque o Whisper não vê a imagem. Ler o texto da imagem (OCR em quadros do vídeo, ou um modelo de visão) fica como um projeto à parte.
+
+## 14. Nada de conteúdo de terceiros no repositório
 
 Vídeos, legendas oficiais, traduções do episódio de teste e a planilha de avaliação ficam fora do Git (`.gitignore`). O repositório publica código, métricas e a tabela comparativa. Os testes usam legendas sintéticas escritas para o projeto.

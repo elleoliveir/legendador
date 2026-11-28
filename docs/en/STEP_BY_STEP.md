@@ -96,6 +96,8 @@ python transcrever.py --video entrada\ID.mkv --idioma ko --traduzir --modo soft
 python traduzir.py --ko entrada\ID.ko.srt --en entrada\ID.en.srt --video entrada\ID.mkv --modo soft
 ```
 
+On-screen text from the official subtitles (`[...]`, `(...)`) comes out as its own subtitle at the top of the screen; speech stays at the bottom. To keep everything in the same subtitle, set `tela: posicao: junto` in `config.yaml`.
+
 The result goes to `saida\`. Start with `ID.relatorio.md`: it lists the lines where the reviewer had doubts, with the Korean, the English and both translations side by side.
 
 ## 6. Problems that already happened

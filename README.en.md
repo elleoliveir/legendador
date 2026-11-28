@@ -51,6 +51,7 @@ flowchart LR
 - **Structured, validated output:** every agent answers in schema-constrained JSON; missing IDs are requested again; a corrector that rewrites too much is ignored.
 - **On-screen text separated from speech:** titles and editing captions (`[Warm-up game]`, `(Laughing hard)`) come out as their own subtitle at the top of the screen, translated and reviewed separately and never shortened; speech stays at the bottom, with the reading limit applied only to it.
 - **Economy review:** a non-AI triage accepts lines where both translations already agree, and the reviewer only writes text when something changes — less time on the local model and less quota on the APIs.
+- **Review room:** video and subtitles side by side with the line list, reading warnings and version comparison; it detects the downloaded video and new translations by itself.
 - **Professional subtitle standard:** at most 2 lines × 42 characters and 17 characters per second; anything over the limit goes back to a shortening agent.
 
 ## Reviewer comparison
@@ -137,6 +138,8 @@ python traduzir.py --ko saida\ep01.ko.srt --en entrada\ep01.en.srt --video entra
 | `--refazer a\|b\|revisao\|tudo` | discards the saved progress of a step |
 | `--glossario file.yaml` | series-specific glossary |
 
+**Check it on the video:** `python revisar.py` opens the review room in the browser, already loaded with the most recent episode's video and translation, speech at the bottom and on-screen text at the top, and it reloads by itself when a new translation is ready (details in the [step by step](docs/en/STEP_BY_STEP.md#6-check-it-on-the-video)).
+
 To download videos and subtitles, use [yt-dlp](https://github.com/yt-dlp/yt-dlp) — and only content you have the right to download.
 
 ## Engineering decisions
@@ -164,6 +167,8 @@ Summary below; the full reasoning is in [`docs/en/DECISIONS.md`](docs/en/DECISIO
 traduzir.py              translation pipeline (alignment → translators → reviewer → checks → video)
 transcrever.py           subtitles from audio (Whisper)
 comparar_revisores.py    reviewer benchmark: cost, time, quality, blind evaluation
+revisar.py               local review room: video + subtitles in the browser, reloads by itself
+revisao/index.html       the review room page
 config.yaml              models, limits, providers and prices
 glossario.yaml           adaptation rules (honorifics, tone, terms)
 nucleo/

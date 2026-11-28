@@ -51,6 +51,7 @@ flowchart LR
 - **Saída estruturada e validada:** todos os agentes respondem em JSON com schema; IDs que faltam são pedidos de novo; um corretor que reescreve demais é ignorado.
 - **Texto de tela separado da fala:** títulos e comentários da edição (`[Jogo de aquecimento]`, `(Rindo muito)`) saem numa legenda própria no topo da tela, traduzidos e revisados à parte e nunca encurtados; a fala fica embaixo, com o limite de leitura só para ela.
 - **Revisão econômica:** uma triagem sem IA aceita as falas em que as duas traduções já concordam, e o revisor só escreve texto quando muda algo — menos tempo no modelo local e menos cota nas APIs.
+- **Sala de revisão:** vídeo e legenda lado a lado com a lista de falas, avisos de leitura e comparação entre versões; detecta sozinha o vídeo baixado e a tradução nova.
 - **Padrão de legenda profissional:** máx. 2 linhas × 42 caracteres e 17 caracteres por segundo; o que estoura volta para o agente encurtar.
 
 ## Comparação de revisores
@@ -133,6 +134,8 @@ python traduzir.py --ko saida\ep01.ko.srt --en entrada\ep01.en.srt --video entra
 | `--refazer a\|b\|revisao\|tudo` | descarta o progresso salvo de uma etapa |
 | `--glossario arquivo.yaml` | glossário específico de uma série |
 
+**Conferir no vídeo:** `python revisar.py` abre a sala de revisão no navegador, já com o vídeo e a tradução do episódio mais recente, a fala embaixo e o texto de tela no topo, e recarrega sozinha quando uma tradução nova fica pronta (detalhes no [passo a passo](PASSO_A_PASSO.md#6-conferir-no-vídeo)).
+
 Para baixar vídeo e legendas, use o [yt-dlp](https://github.com/yt-dlp/yt-dlp) — e só conteúdo que você tem direito de baixar.
 
 ## Decisões de engenharia
@@ -160,6 +163,8 @@ Resumo abaixo; o raciocínio completo está em [`DECISOES.md`](DECISOES.md).
 traduzir.py              pipeline de tradução (alinhamento → tradutores → revisor → checagem → vídeo)
 transcrever.py           legenda a partir do áudio (Whisper)
 comparar_revisores.py    benchmark de revisores: custo, tempo, qualidade, avaliação cega
+revisar.py               sala de revisão local: vídeo + legendas no navegador, recarrega sozinha
+revisao/index.html       a página da sala de revisão
 config.yaml              modelos, limites, provedores e preços
 glossario.yaml           regras de adaptação (honoríficos, tom, termos)
 nucleo/

@@ -67,9 +67,10 @@ yt-dlp --no-playlist --list-subs "URL"
 Look at the **Available subtitles** section (human-made subtitles). "Automatic captions" is YouTube's automatic transcription.
 
 ```powershell
-yt-dlp --no-playlist -f "bv*[height<=1080]+ba/b" --merge-output-format mkv --write-subs --sub-langs "ko,en" --convert-subs srt -o "entrada/%(id)s.%(ext)s" "URL"
+yt-dlp --no-playlist -f "bv*[vcodec^=avc1][height<=1080]+ba[ext=m4a]/b[ext=mp4]/bv*+ba" --merge-output-format mp4 --write-subs --sub-langs "ko,en" --convert-subs srt -o "entrada/%(id)s.%(ext)s" "URL"
 ```
 
+- The format asks for H.264 video in MP4, which opens in any browser (including the review room). The MKV with AV1/VP9 that yt-dlp picks by default often plays sound only.
 - A link with `&list=` downloads the whole playlist; `--no-playlist` prevents that.
 - Only download what you have the right to download.
 
@@ -100,7 +101,20 @@ On-screen text from the official subtitles (`[...]`, `(...)`) comes out as its o
 
 The result goes to `saida\`. Start with `ID.relatorio.md`: it lists the lines where the reviewer had doubts, with the Korean, the English and both translations side by side.
 
-## 6. Problems that already happened
+## 6. Check it on the video
+
+```powershell
+python revisar.py
+```
+
+Opens the **review room** in the browser (at `http://127.0.0.1:8765`, on your computer only), already loaded with the video from `entrada\` and the translation from `saida\` of the most recent episode. Speech shows at the bottom and on-screen text at the top; beside it, the list of lines with characters, reading speed and warnings.
+
+- **Pick** another episode, another subtitle (transcription, official subtitles, each reviewer in the comparison, saved baselines) or a second subtitle in **Comparar com** (compare with).
+- **Leave it open while the pipeline runs:** when the final translation appears or is updated, the page reloads by itself and says so.
+- **Video without picture** (MKV with AV1/VP9): the **Converter para MP4 agora** button converts it with ffmpeg (NVIDIA GPU, or CPU if that fails) and loads the MP4 when done. The original isn't deleted.
+- Shortcuts: space plays or pauses, ← → go back or forward 3 s, ↑ ↓ jump to the previous or next line. `Ctrl+C` in the terminal closes the room.
+
+## 7. Problems that already happened
 
 | Symptom | Cause | Fix |
 |---|---|---|
@@ -114,7 +128,7 @@ The result goes to `saida\`. Start with `ID.relatorio.md`: it lists the lines wh
 | `huggingface_hub ... symlinks` | Windows without developer mode | harmless; the model downloads normally |
 | Two folders with the same name causing confusion | zip extracted inside another folder | the project folder is the one with `traduzir.py`; the internal code lives in `nucleo` |
 
-## 7. Compare reviewers
+## 8. Compare reviewers
 
 **First, let Ollama make better use of the GPU** (once):
 

@@ -67,9 +67,10 @@ yt-dlp --no-playlist --list-subs "URL"
 Olhe a seção **Available subtitles** (legendas feitas por pessoas). "Automatic captions" é a transcrição automática do YouTube.
 
 ```powershell
-yt-dlp --no-playlist -f "bv*[height<=1080]+ba/b" --merge-output-format mkv --write-subs --sub-langs "ko,en" --convert-subs srt -o "entrada/%(id)s.%(ext)s" "URL"
+yt-dlp --no-playlist -f "bv*[vcodec^=avc1][height<=1080]+ba[ext=m4a]/b[ext=mp4]/bv*+ba" --merge-output-format mp4 --write-subs --sub-langs "ko,en" --convert-subs srt -o "entrada/%(id)s.%(ext)s" "URL"
 ```
 
+- O formato pede vídeo H.264 em MP4, que abre em qualquer navegador (inclusive na sala de revisão). O MKV com AV1/VP9, que o yt-dlp escolhe por padrão, costuma tocar só o som.
 - Link com `&list=` baixa a playlist inteira; o `--no-playlist` evita isso.
 - Baixe só o que você tem direito de baixar.
 
@@ -100,7 +101,20 @@ O texto de tela da legenda oficial (`[...]`, `(...)`) sai numa legenda própria 
 
 O resultado fica em `saida\`. Comece pelo `ID.relatorio.md`: ele lista as falas em que o revisor ficou em dúvida, com o coreano, o inglês e as duas traduções lado a lado.
 
-## 6. Problemas que já aconteceram
+## 6. Conferir no vídeo
+
+```powershell
+python revisar.py
+```
+
+Abre a **sala de revisão** no navegador (em `http://127.0.0.1:8765`, só no seu computador), já com o vídeo de `entrada\` e a tradução de `saida\` do episódio mais recente. A fala aparece embaixo e o texto de tela no topo; ao lado, a lista de falas com caracteres, velocidade de leitura e avisos.
+
+- **Escolha** outro episódio, outra legenda (transcrição, legenda oficial, cada revisor da comparação, linhas de base guardadas) ou uma segunda legenda em **Comparar com**.
+- **Deixe aberta enquanto o pipeline roda:** quando a tradução final aparece ou é atualizada, a página recarrega sozinha e avisa.
+- **Vídeo sem imagem** (MKV com AV1/VP9): o botão **Converter para MP4 agora** faz a conversão com o ffmpeg (GPU NVIDIA, ou CPU se falhar) e carrega o MP4 quando termina. O original não é apagado.
+- Atalhos: espaço assiste ou pausa, ← → voltam ou avançam 3 s, ↑ ↓ vão para a fala anterior ou seguinte. `Ctrl+C` no terminal fecha a sala.
+
+## 7. Problemas que já aconteceram
 
 | Sintoma | Causa | Solução |
 |---|---|---|
@@ -114,7 +128,7 @@ O resultado fica em `saida\`. Comece pelo `ID.relatorio.md`: ele lista as falas 
 | `huggingface_hub ... symlinks` | Windows sem modo de desenvolvedor | inofensivo; o modelo baixa normalmente |
 | Duas pastas com o mesmo nome confundindo | zip descompactado dentro de outra pasta | a pasta do projeto tem o `traduzir.py`; o código interno fica em `nucleo` |
 
-## 7. Comparar revisores
+## 8. Comparar revisores
 
 **Antes, deixe o Ollama usar melhor a GPU** (uma vez só):
 

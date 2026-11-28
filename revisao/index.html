@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sala de revisão</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work tool, calm and exact: a subtitle QC room
+   IDEA the review monitor of a subtitling studio: picture, timeline strip, cue sheet
+   PICTURE the player itself with subtitles burned in live, fala at the bottom, tela at the top
+   COLOUR deep sea ground, sky for cues within spec, signal pink for problems, white text
+   TYPE Hanken Grotesk light for the title, regular for everything else
+   LAYOUT laptop: player + timeline left, cue sheet right, same height; phone: player, timeline, sheet */
+:root{color-scheme:dark;--bg:#0a2540;--panel:#0f2f4f;--line:#1f4a70;--ink:#f3f8fc;--mute:#9fbad1;--sky:#8fd3ff;--pink:#ff5c8a;--white:#ffffff}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+header{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:12px 24px;padding:18px max(3vw,16px) 12px}
+h1{margin:0;font-weight:300;font-size:clamp(28px,3.4vw,40px);line-height:1.05;letter-spacing:-.02em}
+.files{display:flex;flex-wrap:wrap;gap:8px}
+.file{position:relative;display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:8px 14px;border:1px solid var(--line);border-radius:10px;background:var(--panel);cursor:pointer;font-size:15px}
+.file:hover{border-color:var(--sky)}
+.file:focus-within{outline:2px solid var(--sky);outline-offset:2px}
+.file input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.file b{font-weight:600}
+.file span{color:var(--mute);max-width:16em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file.on span{color:var(--sky)}
+main{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:16px;padding:0 max(3vw,16px) 20px;height:calc(100% - 96px);min-height:560px}
+.left{display:flex;flex-direction:column;gap:12px}
+.stage{position:relative;aspect-ratio:16/9;background:#000;border-radius:12px;overflow:hidden;container-type:inline-size}
+.stage video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+.empty{position:absolute;inset:0;display:grid;place-items:center;align-content:center;gap:10px;color:#9fbad1;font-size:clamp(14px,2.2cqw,18px);text-align:center;padding:0 8%}
+.aviso{display:none;gap:8px;padding:12px 14px;border:1px solid var(--pink);border-radius:10px;background:var(--panel);font-size:15px}
+.aviso.on{display:grid}
+.aviso code{display:block;padding:8px 10px;border-radius:8px;background:var(--bg);color:#ffe08a;font-size:13px;overflow-wrap:anywhere;user-select:all}
+.aviso .btn{justify-self:start;font-size:14px;min-height:40px}
+.sub{position:absolute;left:6%;right:6%;text-align:center;font-weight:600;font-size:clamp(14px,3.6cqw,34px);line-height:1.25;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000,0 2px 4px #000;white-space:pre-line;pointer-events:none}
+.sub.bot{bottom:7%}
+.sub.top{top:5%}
+.sub.b{color:#ffe08a}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.btn{min-height:44px;min-width:44px;padding:8px 14px;border:1px solid var(--line);border-radius:10px;background:var(--panel);cursor:pointer}
+.btn:hover{border-color:var(--sky)}
+.btn:focus-visible,.chip:focus-visible,.seg button:focus-visible{outline:2px solid var(--sky);outline-offset:2px}
+.btn.play{background:var(--sky);border-color:var(--sky);color:#06223a;font-weight:700;min-width:96px}
+.clock{font-variant-numeric:tabular-nums;color:var(--mute);white-space:nowrap;margin-inline-end:auto}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{min-height:44px;padding:8px 12px;border:0;background:var(--panel);cursor:pointer;font-size:15px}
+.seg button[aria-pressed=true]{background:var(--sky);color:#06223a;font-weight:700}
+.seg button:disabled{opacity:.4;cursor:not-allowed}
+.fig{position:relative;height:74px;background:var(--panel);border:1px solid var(--line);border-radius:10px;cursor:pointer}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;color:var(--mute);font-size:14px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-inline-end:6px;vertical-align:-1px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(7.5em,1fr));gap:8px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+.stat b{display:block;font-size:24px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.2}
+.stat span{color:var(--mute);font-size:14px}
+.stat.bad b{color:var(--pink)}
+.sheet{display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.tools{display:flex;flex-wrap:wrap;gap:8px;padding:12px;border-bottom:1px solid var(--line)}
+.tools input[type=search]{flex:1 1 10em;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:16px}
+.chip{min-height:36px;padding:4px 12px;border:1px solid var(--line);border-radius:999px;background:var(--bg);cursor:pointer;font-size:14px;white-space:nowrap}
+.chip[aria-pressed=true]{border-color:var(--sky);color:var(--sky)}
+.chip em{font-style:normal;color:var(--mute);margin-inline-start:4px}
+.list{flex:1;overflow-y:auto;scroll-behavior:smooth}
+.cue{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 12px;padding:10px 12px;border-bottom:1px solid var(--line);cursor:pointer}
+.cue:hover{background:#13385d}
+.cue.now{background:#174570;box-shadow:inset 3px 0 0 var(--sky)}
+.cue .t{font-variant-numeric:tabular-nums;color:var(--mute);font-size:14px;white-space:nowrap}
+.cue .x{white-space:pre-line}
+.cue .x small{display:inline-block;margin-inline-end:6px;padding:0 6px;border-radius:4px;background:var(--line);color:var(--ink);font-size:12px;vertical-align:1px}
+.cue .bx{grid-column:2;color:#ffe08a;white-space:pre-line;font-size:15px}
+.cue .bx.same{color:var(--mute)}
+.cue .m{text-align:right;font-size:13px;color:var(--mute);white-space:nowrap;font-variant-numeric:tabular-nums}
+.cue .m .bad{color:var(--pink);font-weight:600}
+.none{padding:24px 12px;color:var(--mute)}
+.note{color:var(--mute);font-size:14px;margin:0}
+.local{display:none;flex-wrap:wrap;gap:8px;align-items:end}
+.local.on{display:flex}
+.local label{display:grid;gap:2px;font-size:13px;color:var(--mute)}
+.local select{min-height:44px;max-width:20em;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel);font-size:15px;color:var(--ink)}
+.local select:focus-visible{outline:2px solid var(--sky);outline-offset:2px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);padding:10px 16px;border-radius:10px;background:var(--sky);color:#06223a;font-weight:600;opacity:0;transition:opacity .3s;pointer-events:none;z-index:6}
+.toast.on{opacity:1}
+.manual.off{display:none}
+.drop{position:fixed;inset:0;display:none;place-items:center;background:color-mix(in srgb,var(--bg) 85%,transparent);border:3px dashed var(--sky);font-size:22px;z-index:5}
+.drop.on{display:grid}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr);height:auto}.sheet{height:70vh}}
+@media(max-width:600px){.cue{grid-template-columns:auto minmax(0,1fr)}.cue .m{grid-column:2;text-align:left}header{align-items:start}.file span{max-width:9em}.stat b{font-size:20px}}
+@media(prefers-reduced-motion:reduce){.list{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Sala de revisão de legendas</h1>
+  <div class="local" id="local">
+    <label>Episódio<select id="selEp"></select></label>
+    <label>Legenda<select id="selA"></select></label>
+    <label>Comparar com<select id="selB"></select></label>
+  </div>
+  <div class="files manual" id="manual">
+    <label class="file" id="fVid"><input id="inVid" type="file" accept="video/*,.mkv,.mp4,.webm"><b>Vídeo</b><span>nenhum</span></label>
+    <label class="file" id="fA"><input id="inA" type="file" accept=".srt,.vtt"><b>Legenda</b><span>exemplo</span></label>
+    <label class="file" id="fB"><input id="inB" type="file" accept=".srt,.vtt"><b>Comparar com</b><span>opcional</span></label>
+  </div>
+</header>
+<main>
+  <section class="left">
+    <div class="stage" id="stage">
+      <video id="vid" playsinline></video>
+      <div class="empty" id="empty">Sem vídeo: as legendas correm num relógio próprio. Carregue o vídeo (MP4 ou MKV) para ver por cima da imagem.</div>
+      <div class="sub top" id="subTop"></div>
+      <div class="sub bot" id="subBot"></div>
+    </div>
+    <div class="aviso" id="aviso" role="status"></div>
+    <div class="bar">
+      <button class="btn play" id="play">Assistir</button>
+      <button class="btn" id="back" aria-label="Voltar 3 segundos">−3 s</button>
+      <button class="btn" id="prev" aria-label="Fala anterior">◀ fala</button>
+      <button class="btn" id="next" aria-label="Próxima fala">fala ▶</button>
+      <span class="clock" id="clock">00:00 / 00:00</span>
+      <span class="seg" role="group" aria-label="Legenda no vídeo">
+        <button id="showA" aria-pressed="true">Legenda</button><button id="showB" aria-pressed="false" disabled>Comparação</button>
+      </span>
+    </div>
+    <div class="fig" id="fig" title="Clique para ir até o ponto"><canvas id="tl"></canvas></div>
+    <div class="legend"><span><i style="background:var(--sky)"></i>fala dentro do padrão</span><span><i style="background:var(--pink)"></i>fala fora do padrão</span><span><i style="background:var(--white)"></i>texto de tela (topo)</span><span><i style="background:#ffe08a"></i>comparação</span></div>
+    <div class="stats" id="stats"></div>
+    <p class="note">Atalhos: espaço assiste ou pausa, ← → voltam ou avançam 3 s, ↑ ↓ vão para a fala anterior ou seguinte. Os arquivos ficam só no seu navegador.</p>
+  </section>
+  <section class="sheet" aria-label="Lista de falas">
+    <div class="tools">
+      <input id="q" type="search" placeholder="Buscar no texto" aria-label="Buscar no texto">
+      <div class="files" id="chips"></div>
+    </div>
+    <div class="list" id="list"></div>
+  </section>
+</main>
+<div class="drop" id="drop">Solte o vídeo e as legendas aqui</div>
+<div class="toast" id="toast" role="status"></div>
+<script>
+{
+const MAXC = 42, MAXL = 2, MAXCPS = 17;
+const EXEMPLO = `1
+00:00:01,000 --> 00:00:03,500
+{\\an8}[Quadro de hoje: jogos no estúdio]
+
+2
+00:00:01,000 --> 00:00:03,500
+Oi, gente! Hoje a gente vai jogar
+
+3
+00:00:04,000 --> 00:00:05,200
+Eu nunca vi esse jogo antes, sério, é a primeira vez que eu jogo uma coisa dessas
+
+4
+00:00:05,600 --> 00:00:07,400
+{\\an8}(Lendo as regras)
+
+5
+00:00:07,600 --> 00:00:10,000
+Ah, então ele adivinha
+quem você está pensando?
+
+6
+00:00:10,400 --> 00:00:12,000
+Vamos tentar!
+`;
+const EXEMPLO_B = `1
+00:00:01,000 --> 00:00:03,500
+[Quadro de hoje: jogos no estúdio] Oi, gente! Hoje a gente vai jogar
+
+2
+00:00:04,000 --> 00:00:05,200
+Nunca vi esse jogo
+
+3
+00:00:07,600 --> 00:00:10,000
+Ah, ele adivinha
+em quem você pensa?
+
+4
+00:00:10,400 --> 00:00:12,000
+Vamos tentar!
+`;
+const $ = id => document.getElementById(id);
+const vid = $("vid"), stage = $("stage"), list = $("list"), tl = $("tl"), fig = $("fig");
+const st = { local: false, eps: [], ep: null, caminhoA: "", caminhoB: "", mtimeA: 0, mtimeB: 0, manualA: false, video: false, convertendo: false,
+  A: [], B: [], show: "A", filtro: "todas", q: "", t: 0, playing: false, last: 0, now: -1, video: false, nomeA: "", nomeB: "" };
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const ms = t => { const [h, m, r] = t.replace(",", ".").split(":"); return Math.round(((+h) * 3600 + (+m) * 60 + parseFloat(r)) * 1000); };
+const fmt = (x, cent) => { x = Math.max(0, x / 1000); const m = Math.floor(x / 60), s = x % 60; return String(m).padStart(2, "0") + ":" + (cent ? s.toFixed(1).padStart(4, "0") : String(Math.floor(s)).padStart(2, "0")); };
+
+function parse(txt) {
+  txt = txt.replace(/^﻿/, "").replace(/\r/g, "");
+  const out = [];
+  for (const bloco of txt.split(/\n\s*\n/)) {
+    const linhas = bloco.split("\n").filter(l => l.trim() !== "");
+    const i = linhas.findIndex(l => l.includes("-->"));
+    if (i < 0) continue;
+    const [a, b] = linhas[i].split("-->").map(s => s.trim().split(" ")[0]);
+    let texto = linhas.slice(i + 1).join("\n");
+    const topo = /\{\\an8\}/.test(texto);
+    texto = texto.replace(/\{[^}]*\}/g, "").replace(/<[^>]+>/g, "").trim();
+    if (!texto) continue;
+    const tela = topo || /^\s*[\[(].*[\])]\s*$/s.test(texto);
+    out.push({ ini: ms(a), fim: ms(b), texto, topo, tela });
+  }
+  out.sort((x, y) => x.ini - y.ini);
+  out.forEach((c, k) => {
+    c.id = k + 1;
+    const ls = c.texto.split("\n");
+    c.chars = c.texto.replace(/\n/g, "").length;
+    c.cps = c.chars / Math.max(0.1, (c.fim - c.ini) / 1000);
+    c.prob = [];
+    if (!c.tela) {
+      if (ls.length > MAXL) c.prob.push(ls.length + " linhas");
+      const longa = Math.max(...ls.map(l => l.length));
+      if (longa > MAXC) c.prob.push("linha com " + longa);
+      if (c.cps > MAXCPS) c.prob.push(Math.round(c.cps) + " car/s");
+    }
+  });
+  return out;
+}
+
+function casarB() {
+  for (const c of st.A) {
+    const sobre = st.B.filter(b => Math.min(b.fim, c.fim) - Math.max(b.ini, c.ini) > 150 && b.tela === c.tela);
+    c.b = sobre.map(b => b.texto).join("\n");
+    c.igual = c.b.replace(/\s+/g, " ").trim() === c.texto.replace(/\s+/g, " ").trim();
+  }
+}
+
+function duracao() {
+  const fimCues = Math.max(0, ...st.A.map(c => c.fim), ...st.B.map(c => c.fim));
+  return Math.max(fimCues, st.video && isFinite(vid.duration) ? vid.duration * 1000 : 0, 1000);
+}
+const agora = () => st.video ? vid.currentTime * 1000 : st.t;
+function ir(t) {
+  t = Math.max(0, Math.min(duracao(), t));
+  if (st.video) vid.currentTime = t / 1000; else st.t = t;
+  tick(true);
+}
+
+const filtros = [
+  ["todas", "Todas", c => true],
+  ["fora", "Fora do padrão", c => c.prob.length],
+  ["tela", "Texto de tela", c => c.tela],
+  ["dif", "Diferentes da comparação", c => st.B.length && !c.igual],
+];
+function chips() {
+  $("chips").innerHTML = filtros.filter(f => f[0] !== "dif" || st.B.length).map(([k, nome, fn]) =>
+    `<button class="chip" data-f="${k}" aria-pressed="${st.filtro === k}">${nome}<em>${st.A.filter(fn).length}</em></button>`).join("");
+}
+function visiveis() {
+  const fn = (filtros.find(f => f[0] === st.filtro) || filtros[0])[2];
+  const q = st.q.toLowerCase();
+  return st.A.filter(c => fn(c) && (!q || c.texto.toLowerCase().includes(q) || (c.b || "").toLowerCase().includes(q)));
+}
+function lista() {
+  const vs = visiveis();
+  if (!vs.length) { list.innerHTML = `<p class="none">Nenhuma fala com esse filtro.</p>`; return; }
+  list.innerHTML = vs.map(c => {
+    const m = c.tela ? "tela" : `${c.chars} car · <span class="${c.cps > MAXCPS ? "bad" : ""}">${c.cps.toFixed(0)} car/s</span>`;
+    const outros = c.prob.filter(p => !p.endsWith("car/s"));
+    const prob = outros.length ? `<br><span class="bad">${esc(outros.join(" · "))}</span>` : "";
+    const b = st.B.length ? `<div class="bx ${c.igual ? "same" : ""}">${c.b ? esc(c.b) : "(sem correspondente)"}</div>` : "";
+    return `<div class="cue" data-id="${c.id}" data-ini="${c.ini}"><span class="t">${fmt(c.ini, true)}</span><div class="x">${c.tela ? "<small>tela</small>" : ""}${esc(c.texto)}</div><div class="m">${m}${prob}</div>${b}</div>`;
+  }).join("");
+  st.now = -1;
+}
+function stats() {
+  const fala = st.A.filter(c => !c.tela), tela = st.A.length - fala.length;
+  const fora = fala.filter(c => c.prob.length).length;
+  const ok = fala.length ? Math.round(100 * (fala.length - fora) / fala.length) : 100;
+  const cps = fala.length ? fala.reduce((s, c) => s + c.cps, 0) / fala.length : 0;
+  const itens = [[fala.length, "falas"], [tela, "textos de tela"], [ok + "%", "dentro do padrão", ok < 90], [cps.toFixed(1), "car/s em média", cps > MAXCPS]];
+  if (st.B.length) itens.push([st.A.filter(c => !c.igual).length, "diferentes da comparação"]);
+  $("stats").innerHTML = itens.map(([v, r, bad]) => `<div class="stat ${bad ? "bad" : ""}"><b>${esc(v)}</b><span>${r}</span></div>`).join("");
+}
+
+function desenhar() {
+  const W = tl.clientWidth, H = tl.clientHeight, dpr = devicePixelRatio || 1;
+  tl.width = W * dpr; tl.height = H * dpr;
+  const g = tl.getContext("2d"); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
+  const D = duracao(), x = t => 8 + (W - 16) * t / D, css = getComputedStyle(document.documentElement);
+  const cor = n => css.getPropertyValue(n).trim();
+  const faixa = (lista, y, h, corFn) => lista.forEach(c => { g.fillStyle = corFn(c); g.fillRect(x(c.ini), y, Math.max(1.5, x(c.fim) - x(c.ini)), h); });
+  g.fillStyle = cor("--mute"); g.font = "12px Hanken Grotesk, sans-serif";
+  faixa(st.A.filter(c => c.tela), 10, 14, () => cor("--white"));
+  faixa(st.A.filter(c => !c.tela), 30, 22, c => c.prob.length ? cor("--pink") : cor("--sky"));
+  if (st.B.length) faixa(st.B.filter(c => !c.tela), 58, 6, () => "#ffe08a");
+  const px = x(agora());
+  g.fillStyle = "#fff"; g.fillRect(px - 1, 4, 2, H - 8);
+}
+
+function tick(forcar) {
+  if (!st.video && st.playing) { const n = performance.now(); st.t += n - st.last; st.last = n; if (st.t >= duracao()) { st.t = duracao(); pausar(); } }
+  const t = agora(), trilha = st.show === "B" && st.B.length ? st.B : st.A;
+  const ativos = trilha.filter(c => c.ini <= t && t < c.fim);
+  $("subTop").textContent = ativos.filter(c => c.topo).map(c => c.texto).join("\n");
+  $("subBot").textContent = ativos.filter(c => !c.topo).map(c => c.texto).join("\n");
+  $("subTop").classList.toggle("b", trilha === st.B); $("subBot").classList.toggle("b", trilha === st.B);
+  $("clock").textContent = fmt(t) + " / " + fmt(duracao());
+  const atual = st.A.findLast ? st.A.findLast(c => c.ini <= t && !c.tela) : [...st.A].reverse().find(c => c.ini <= t && !c.tela);
+  const id = atual ? atual.id : -1;
+  if (id !== st.now || forcar) {
+    st.now = id;
+    list.querySelectorAll(".cue.now").forEach(e => e.classList.remove("now"));
+    const el = list.querySelector(`.cue[data-id="${id}"]`);
+    if (el) { el.classList.add("now"); if (st.playing || forcar) el.scrollIntoView({ block: "nearest" }); }
+  }
+  desenhar();
+  if (st.playing) requestAnimationFrame(() => tick(false));
+}
+function tocar() {
+  st.playing = true; $("play").textContent = "Pausar";
+  if (st.video) vid.play().catch(() => pausar()); else st.last = performance.now();
+  requestAnimationFrame(() => tick(false));
+}
+function pausar() { st.playing = false; $("play").textContent = "Assistir"; if (st.video) vid.pause(); }
+
+// Vídeo do YouTube baixado pelo yt-dlp costuma vir em MKV com AV1/VP9 + Opus: muitos navegadores
+// (e o app do Claude) não mostram a imagem. MP4 com H.264 + AAC abre em qualquer lugar.
+function semImagem(motivo) {
+  const base = (st.nomeVideo || "video.mkv").replace(/\.[^.]+$/, "");
+  const cmd = `ffmpeg -i entrada\\${st.nomeVideo || "video.mkv"} -c:v h264_nvenc -cq 23 -c:a aac -b:a 160k entrada\\${base}.mp4`;
+  $("empty").style.display = "grid";
+  $("empty").textContent = "Sem imagem: as legendas correm no relógio próprio.";
+  const e = $("aviso");
+  e.classList.add("on");
+  if (st.local && st.ep) {
+    e.innerHTML = `<span>${esc(motivo)} Posso converter para MP4 (H.264), que abre em qualquer navegador. Leva alguns minutos (com a GPU NVIDIA, bem menos); o original fica intacto.</span><button class="btn play" id="converter">Converter para MP4 agora</button>`;
+    $("converter").onclick = () => converter(st.ep.nome);
+    st.video = false; vid.removeAttribute("src"); vid.load(); tick(true);
+    return;
+  }
+  e.innerHTML = `<span>${esc(motivo)} Converta para MP4 (H.264), que abre em qualquer navegador. No terminal, na pasta do projeto:</span><code id="cmd">${esc(cmd)}</code><button class="btn" id="copiar">Copiar comando</button><span>Se a placa não aceitar o NVENC, troque <b>h264_nvenc -cq 23</b> por <b>libx264 -crf 23</b>. Enquanto isso, as legendas correm no relógio próprio.</span>`;
+  $("copiar").onclick = () => navigator.clipboard.writeText(cmd).then(() => { $("copiar").textContent = "Copiado"; }, () => { $("copiar").textContent = "Selecione e copie o texto acima"; });
+  st.video = false; vid.removeAttribute("src"); vid.load();
+  $("fVid").classList.remove("on"); $("fVid").querySelector("span").textContent = "sem imagem";
+  tick(true);
+}
+
+function carregarLegenda(qual, nome, txt) {
+  st[qual] = parse(txt);
+  if (qual === "A") st.nomeA = nome; else st.nomeB = nome;
+  const el = $(qual === "A" ? "fA" : "fB");
+  el.classList.add("on"); el.querySelector("span").textContent = nome;
+  $("showB").disabled = !st.B.length;
+  casarB(); chips(); stats(); lista(); tick(true);
+}
+function lerArquivo(file, qual) {
+  if (!file) return;
+  if (qual === "V" || /^video\//.test(file.type) || /\.(mkv|mp4|webm|mov)$/i.test(file.name)) {
+    vid.src = URL.createObjectURL(file); st.video = true; pausar();
+    $("empty").style.display = "none"; $("aviso").classList.remove("on");
+    $("fVid").classList.add("on"); $("fVid").querySelector("span").textContent = file.name;
+    st.nomeVideo = file.name;
+    vid.onerror = () => semImagem("O navegador não conseguiu abrir este vídeo.");
+    return;
+  }
+  file.text().then(txt => carregarLegenda(qual === "B" ? "B" : "A", file.name, txt));
+}
+
+$("inVid").onchange = e => lerArquivo(e.target.files[0], "V");
+$("inA").onchange = e => lerArquivo(e.target.files[0], "A");
+$("inB").onchange = e => lerArquivo(e.target.files[0], "B");
+$("play").onclick = () => st.playing ? pausar() : tocar();
+$("back").onclick = () => ir(agora() - 3000);
+const vizinha = d => { const fala = st.A.filter(c => !c.tela), t = agora(); const c = d > 0 ? fala.find(c => c.ini > t + 50) : [...fala].reverse().find(c => c.ini < t - 300); if (c) ir(c.ini); };
+$("prev").onclick = () => vizinha(-1);
+$("next").onclick = () => vizinha(1);
+$("showA").onclick = () => { st.show = "A"; $("showA").setAttribute("aria-pressed", "true"); $("showB").setAttribute("aria-pressed", "false"); tick(true); };
+$("showB").onclick = () => { st.show = "B"; $("showB").setAttribute("aria-pressed", "true"); $("showA").setAttribute("aria-pressed", "false"); tick(true); };
+$("chips").onclick = e => { const b = e.target.closest(".chip"); if (!b) return; st.filtro = b.dataset.f; chips(); lista(); tick(true); };
+$("q").oninput = e => { st.q = e.target.value; lista(); tick(true); };
+list.onclick = e => { const c = e.target.closest(".cue"); if (c) ir(+c.dataset.ini + 1); };
+fig.onclick = e => { const r = fig.getBoundingClientRect(); ir((e.clientX - r.left - 8) / (r.width - 16) * duracao()); };
+vid.onloadedmetadata = () => {
+  // áudio tocando sem imagem = codec de vídeo não suportado
+  if (st.video && vid.videoWidth === 0) semImagem("Este vídeo abriu sem imagem (o codec não é suportado aqui).");
+  tick(true);
+};
+vid.onseeked = () => tick(true);
+vid.onpause = () => { if (st.playing) pausar(); };
+document.addEventListener("keydown", e => {
+  if (e.target.matches("input, textarea")) return;
+  if (e.code === "Space") { e.preventDefault(); st.playing ? pausar() : tocar(); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); ir(agora() - 3000); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); ir(agora() + 3000); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); vizinha(-1); }
+  else if (e.key === "ArrowDown") { e.preventDefault(); vizinha(1); }
+});
+let arrastos = 0;
+document.addEventListener("dragenter", e => { e.preventDefault(); arrastos++; $("drop").classList.add("on"); });
+document.addEventListener("dragleave", () => { if (--arrastos <= 0) { arrastos = 0; $("drop").classList.remove("on"); } });
+document.addEventListener("dragover", e => e.preventDefault());
+document.addEventListener("drop", e => {
+  e.preventDefault(); arrastos = 0; $("drop").classList.remove("on");
+  let legendas = 0;
+  for (const f of e.dataTransfer.files) {
+    if (/\.(srt|vtt)$/i.test(f.name)) { lerArquivo(f, legendas === 0 && !e.shiftKey ? "A" : "B"); legendas++; }
+    else lerArquivo(f, "V");
+  }
+});
+const ro = new ResizeObserver(desenhar); ro.observe(fig);
+
+// ------------------------------------------------ modo local (python revisar.py)
+let toastTimer;
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("on"), 3500); }
+const url = c => "/arquivo?caminho=" + encodeURIComponent(c);
+function opcoes(sel, itens, valor) {
+  sel.innerHTML = itens.map(([v, r]) => `<option value="${esc(v)}">${esc(r)}</option>`).join("");
+  sel.value = valor;
+}
+function abrirVideo(ep) {
+  const v = ep.videos[0];
+  if (!v) { st.video = false; vid.removeAttribute("src"); vid.load(); $("empty").style.display = "grid"; $("empty").textContent = "Nenhum vídeo deste episódio em entrada\\. As legendas correm no relógio próprio."; return; }
+  if (vid.dataset.caminho === v.caminho) return;
+  vid.dataset.caminho = v.caminho;
+  st.nomeVideo = v.caminho.split("/").pop();
+  vid.src = url(v.caminho); st.video = true; pausar();
+  $("empty").style.display = "none"; $("aviso").classList.remove("on");
+  vid.onerror = () => semImagem("O navegador não conseguiu abrir este vídeo.");
+}
+async function carregarCaminho(qual, caminho, silencioso) {
+  if (!caminho) { st[qual] = []; if (qual === "B") { st.caminhoB = ""; $("showB").disabled = true; if (st.show === "B") $("showA").click(); casarB(); chips(); stats(); lista(); tick(true); } return; }
+  const t = agora();
+  const txt = await (await fetch(url(caminho), { cache: "no-store" })).text();
+  const leg = st.ep.legendas.find(l => l.caminho === caminho);
+  if (qual === "A") { st.caminhoA = caminho; st.mtimeA = leg ? leg.mtime : 0; } else { st.caminhoB = caminho; st.mtimeB = leg ? leg.mtime : 0; }
+  carregarLegenda(qual, leg ? leg.rotulo : caminho, txt);
+  if (silencioso) ir(t);
+}
+function padraoA(ep) { return (ep.legendas.find(l => l.ordem === 0) || ep.legendas.find(l => l.ordem <= 2) || ep.legendas[0] || {}).caminho || ""; }
+async function abrirEpisodio(nome) {
+  const ep = st.eps.find(e => e.nome === nome) || st.eps[0];
+  if (!ep) return;
+  st.ep = ep; st.manualA = false; vid.dataset.caminho = "";
+  try { history.replaceState(null, "", "#" + ep.nome); } catch (e) {}
+  opcoes($("selEp"), st.eps.map(e => [e.nome, e.nome + (e.videos.length ? "" : " (sem vídeo)")]), ep.nome);
+  const legs = ep.legendas.map(l => [l.caminho, l.rotulo]);
+  const a = padraoA(ep);
+  opcoes($("selA"), legs.length ? legs : [["", "nenhuma legenda ainda"]], a);
+  opcoes($("selB"), [["", "nada"], ...legs], "");
+  abrirVideo(ep);
+  await carregarCaminho("A", a);
+  await carregarCaminho("B", "");
+}
+async function atualizar() {
+  let dados;
+  try { dados = await (await fetch("/api/episodios", { cache: "no-store" })).json(); } catch (e) { return; }
+  const antes = st.eps;
+  st.eps = dados.episodios;
+  if (!st.ep) return;
+  const ep = st.eps.find(e => e.nome === st.ep.nome);
+  if (!ep) return;
+  const novas = ep.legendas.filter(l => !st.ep.legendas.some(x => x.caminho === l.caminho));
+  const videoNovo = ep.videos[0] && (!st.ep.videos[0] || ep.videos[0].caminho !== st.ep.videos[0].caminho);
+  st.ep = ep;
+  if (novas.length || antes.length !== st.eps.length) {
+    const legs = ep.legendas.map(l => [l.caminho, l.rotulo]);
+    opcoes($("selA"), legs, st.caminhoA || padraoA(ep));
+    opcoes($("selB"), [["", "nada"], ...legs], st.caminhoB);
+    opcoes($("selEp"), st.eps.map(e => [e.nome, e.nome + (e.videos.length ? "" : " (sem vídeo)")]), ep.nome);
+  }
+  // tradução final apareceu e a pessoa não escolheu outra: troca sozinho
+  const final = ep.legendas.find(l => l.ordem === 0);
+  if (final && !st.manualA && st.caminhoA !== final.caminho) { $("selA").value = final.caminho; await carregarCaminho("A", final.caminho, true); toast("Tradução final carregada"); return; }
+  const a = ep.legendas.find(l => l.caminho === st.caminhoA);
+  if (a && a.mtime !== st.mtimeA) { await carregarCaminho("A", a.caminho, true); toast("Legenda atualizada"); }
+  const b = ep.legendas.find(l => l.caminho === st.caminhoB);
+  if (b && b.mtime !== st.mtimeB) { await carregarCaminho("B", b.caminho, true); }
+  if (videoNovo) { abrirVideo(ep); toast("Vídeo carregado"); }
+  if (st.convertendo && ep.conversao) {
+    if (ep.conversao.estado === "pronto") { st.convertendo = false; vid.dataset.caminho = ""; abrirVideo(ep); toast("MP4 pronto"); }
+    else if (ep.conversao.estado === "erro") { st.convertendo = false; semImagem("A conversão falhou: " + ep.conversao.msg + "."); }
+  }
+}
+async function converter(nome) {
+  st.convertendo = true;
+  $("aviso").innerHTML = "<span>Convertendo para MP4… a página carrega o vídeo sozinha quando terminar.</span>";
+  try { await fetch("/api/converter?nome=" + encodeURIComponent(nome), { method: "POST" }); } catch (e) { st.convertendo = false; }
+}
+$("selEp").onchange = e => abrirEpisodio(e.target.value);
+$("selA").onchange = e => { st.manualA = true; carregarCaminho("A", e.target.value, true); };
+$("selB").onchange = e => { carregarCaminho("B", e.target.value, true).then(() => { if (e.target.value) $("showB").disabled = false; }); };
+
+async function iniciar() {
+  try {
+    const r = await fetch("/api/episodios", { cache: "no-store" });
+    const dados = r.ok ? await r.json() : null;
+    if (dados && dados.local) {
+      st.local = true; st.eps = dados.episodios;
+      $("local").classList.add("on"); $("manual").classList.add("off");
+      if (st.eps.length) {
+        await abrirEpisodio(decodeURIComponent(location.hash.slice(1)));
+        setInterval(atualizar, 4000);
+        return;
+      }
+      $("empty").textContent = "Nenhum episódio ainda: coloque o vídeo em entrada\\ e rode o traduzir.py. Esta página percebe sozinha quando ele aparecer.";
+      setInterval(async () => { await atualizar(); if (!st.ep && st.eps.length) abrirEpisodio(st.eps[0].nome); }, 4000);
+    }
+  } catch (e) { /* hospedado: modo manual com exemplo */ }
+  carregarLegenda("A", "exemplo", EXEMPLO);
+  carregarLegenda("B", "exemplo", EXEMPLO_B);
+  $("fA").querySelector("span").textContent = "exemplo"; $("fB").querySelector("span").textContent = "exemplo";
+  ir(4200);
+}
+iniciar();
+}
+</script>
+</body>
+</html>

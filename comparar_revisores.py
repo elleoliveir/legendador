@@ -532,7 +532,8 @@ def main():
                   "Use --nova-amostra para gerar outra (as notas atuais serão substituídas).")
 
     if not metricas:
-        sys.exit("\nNenhum revisor com medição completa para estas entradas ainda; nada para tabelar.")
+        print("\nNenhum revisor com medição completa para estas entradas ainda; nada para tabelar.")
+        return
     notas = ler_avaliacao(pasta)
     tabela = montar_tabela(metricas, notas, args.nome)
     (pasta / "comparacao.md").write_text(f"# Comparação de revisores — {args.nome}\n\n{tabela}\n",

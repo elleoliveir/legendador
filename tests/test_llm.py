@@ -160,3 +160,13 @@ def test_gemini_traduz_nivel_de_raciocinio():
     assert g._config_raciocinio(types).thinking_budget == 1024
     g.raciocinio = None
     assert g._config_raciocinio(types) is None
+
+
+def test_gemini_tem_timeout_e_sem_retentativas_internas(monkeypatch):
+    genai = pytest.importorskip("google.genai")
+    monkeypatch.setenv("GEMINI_API_KEY", "teste")
+    capturado = {}
+    monkeypatch.setattr(genai, "Client", lambda **kw: capturado.update(kw) or object())
+    L.Gemini("gemini-3.8-flash", timeout_s=60)
+    op = capturado["http_options"]
+    assert op.timeout == 60_000 and op.retry_options.attempts == 1

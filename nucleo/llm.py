@@ -179,7 +179,8 @@ class Ollama(ClienteBase):
 # ---------------------------------------------------------------- Gemini
 
 class Gemini(ClienteBase):
-    def __init__(self, modelo, temperatura=0.2, pausa_entre_chamadas=4.0, reservas=None, raciocinio=None):
+    def __init__(self, modelo, temperatura=0.2, pausa_entre_chamadas=4.0, reservas=None, raciocinio=None,
+                 timeout_s=180):
         super().__init__()
         self.raciocinio = raciocinio    # minimal/low/medium/high; None = padrão do modelo
         from google import genai  # importado só se for usar
@@ -188,7 +189,12 @@ class Gemini(ClienteBase):
             raise ErroModelo(
                 "Falta a chave GEMINI_API_KEY. Crie em https://aistudio.google.com/apikey "
                 "e coloque no arquivo .env (veja o README).")
-        self.cliente = genai.Client(api_key=chave)
+        from google.genai import types
+        # timeout próprio e sem as novas tentativas internas da biblioteca: com elas, um 429 com
+        # "retry in 6h" podia deixar a chamada parada por horas sem mostrar nada. As tentativas
+        # e esperas ficam por conta do laço em gerar_json, que avisa no terminal.
+        self.cliente = genai.Client(api_key=chave, http_options=types.HttpOptions(
+            timeout=timeout_s * 1000, retry_options=types.HttpRetryOptions(attempts=1)))
         self.modelo = modelo
         # Cada modelo tem a sua própria cota diária gratuita: quando uma acaba, passamos ao próximo.
         self.fila = [m for m in (reservas or []) if m != modelo]

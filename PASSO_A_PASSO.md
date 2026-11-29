@@ -44,9 +44,9 @@ ollama pull qwen3:4b
 Copie `.env.exemplo` para `.env` (na mesma pasta do `traduzir.py`) e preencha:
 
 ```
-MISTRAL_API_KEY=...
 GROQ_API_KEY=...
 GEMINI_API_KEY=...
+OPENROUTER_API_KEY=...
 ```
 
 Sem aspas e sem espaços. O `.env` nunca vai para o GitHub.
@@ -99,6 +99,20 @@ python traduzir.py --ko entrada\ID.ko.srt --en entrada\ID.en.srt --video entrada
 
 O texto de tela da legenda oficial (`[...]`, `(...)`) sai numa legenda própria no topo da tela; a fala fica embaixo. Para manter tudo na mesma legenda, use `tela: posicao: junto` no `config.yaml`.
 
+Depois do revisor, o **adaptador** lê a cena inteira e deixa o português com cara de fala (continuidade entre legendas, gerúndio, sem decalque do inglês). Contar a ele do que é o vídeo melhora a concordância e o tom:
+
+```powershell
+python traduzir.py --ko saida\ID.ko.srt --en entrada\ID.en.srt --contexto "live de jogos da Jisoo; quem fala é mulher"
+```
+
+Para testar só o adaptador sobre uma revisão que já existe (sem gastar de novo com tradutores e revisor), por exemplo a da Groq na comparação:
+
+```powershell
+python adaptar.py --nome ID --de groq --contexto "live de jogos da Jisoo; quem fala é mulher"
+```
+
+Se a cota do Gemini acabar, ele passa sozinho para a reserva da OpenRouter. Para ver quais modelos gratuitos a sua chave libera: `python traduzir.py --listar-gratis`.
+
 O resultado fica em `saida\`. Comece pelo `ID.relatorio.md`: ele lista as falas em que o revisor ficou em dúvida, com o coreano, o inglês e as duas traduções lado a lado.
 
 ## 6. Conferir no vídeo
@@ -148,7 +162,7 @@ Duas formas de resolver:
 
 ```powershell
 ollama pull qwen3:8b
-python comparar_revisores.py --nome ID --provedores mistral groq ollama
+python comparar_revisores.py --nome ID --provedores groq ollama
 python comparar_revisores.py --nome ID --provedores gemini        # pode ser em outro dia
 ```
 

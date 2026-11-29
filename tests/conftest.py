@@ -19,6 +19,8 @@ def projeto(tmp_path):
     for chave in ("tradutor_ko", "tradutor_en"):
         cfg[chave] = {"provedor": "simulado", "modelo": "tradutor"}
     cfg["revisor"] = {"ativo": True, "provedor": "simulado", "modelo": "revisor", "tamanho_lote": 2}
+    cfg["adaptador"] = {"ativo": True, "provedor": "simulado", "modelo": "adaptador", "tamanho_bloco": 3,
+                        "sobreposicao": 1}
     cfg["video"]["modo"] = "nenhum"
     cfg["comparacao"]["provedores"] = {
         "alfa": {"provedor": "simulado", "modelo": "a", "preco_entrada": 1.0, "preco_saida": 2.0},

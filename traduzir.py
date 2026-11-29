@@ -15,7 +15,7 @@ from pathlib import Path
 
 import yaml
 
-from nucleo import agentes, qa, saida, tela, video
+from nucleo import adaptador, agentes, qa, saida, tela, video
 from nucleo.alinhar import alinhar, resumo_alinhamento
 from nucleo.llm import criar_cliente
 from nucleo.util import carregar_env
@@ -51,6 +51,11 @@ def checar_modelos(cfg):
         usados.append(("Revisor", cfg["revisor"]))
         if cfg["revisor"].get("reserva"):
             usados.append(("Revisor reserva", cfg["revisor"]["reserva"]))
+    acfg = cfg.get("adaptador", {})
+    if acfg.get("ativo"):
+        usados.append(("Adaptador", acfg))
+        if acfg.get("reserva"):
+            usados.append(("Adaptador reserva", acfg["reserva"]))
     for rotulo, c in usados:
         try:
             cli = criar_cliente(c)
@@ -78,6 +83,9 @@ def escrever_relatorio(caminho, nome, falas, estado, problemas, ajustes, tempos)
     L.append(f"- Falas: {len(falas)}")
     L.append("- Escolhas do revisor: " + ", ".join(f"{k}={v}" for k, v in sorted(escolhas.items())))
     L.append(f"- Falas com alerta (revisar manualmente): {len(alertas)}")
+    adaptadas = sum(1 for r in rev.values() if r.get("adaptada"))
+    if adaptadas:
+        L.append(f"- Falas naturalizadas pelo adaptador: {adaptadas}")
     L.append(f"- Falas encurtadas automaticamente: {len(encurtadas)}")
     L.append(f"- Falas ainda fora do padrão de tamanho/velocidade: {len(problemas)}")
     rev_tela = estado.get("revisao_tela", {})
@@ -102,6 +110,8 @@ def escrever_relatorio(caminho, nome, falas, estado, problemas, ajustes, tempos)
             s.append(f"- **A (do KO):** {a[fid]}")
         if fid in b:
             s.append(f"- **B (do EN):** {b[fid]}")
+        if "texto_antes_de_adaptar" in r:
+            s.append(f"- **Antes do adaptador:** {r['texto_antes_de_adaptar']}")
         if "texto_antes_de_encurtar" in r:
             s.append(f"- **Antes de encurtar:** {r['texto_antes_de_encurtar']}")
         s.append(f"- **Final ({r.get('escolha', '?')}):** {r.get('texto', '')}")
@@ -129,11 +139,16 @@ def main():
     ap.add_argument("--nome", help="nome do episódio (padrão: nome do arquivo)")
     ap.add_argument("--config", default=str(RAIZ / "config.yaml"))
     ap.add_argument("--glossario", default=str(RAIZ / "glossario.yaml"))
-    ap.add_argument("--refazer", nargs="+", choices=["a", "b", "revisao", "tudo"],
+    ap.add_argument("--refazer", nargs="+", choices=["a", "b", "revisao", "adaptacao", "tudo"],
                     help="descarta o progresso salvo dessas etapas e refaz")
     ap.add_argument("--sem-revisor", action="store_true",
                     help="só gera as traduções A e B (não gasta cota de API; útil antes de comparar_revisores.py)")
+    ap.add_argument("--sem-adaptador", action="store_true", help="pula a naturalização (etapa 5)")
+    ap.add_argument("--contexto", default="",
+                    help='sobre o vídeo, para o adaptador (ex.: "live de jogos da Jisoo; quem fala é mulher")')
     ap.add_argument("--checar", action="store_true", help="só testa a conexão com os modelos")
+    ap.add_argument("--listar-gratis", action="store_true",
+                    help="lista os modelos gratuitos (:free) da OpenRouter liberados para a sua chave")
     ap.add_argument("--listar-gemini", action="store_true", help="lista os modelos Gemini da sua chave")
     args = ap.parse_args()
 
@@ -146,6 +161,13 @@ def main():
         from nucleo.llm import Gemini
         for m in Gemini("x").listar_modelos():
             print(m)
+        return
+    if args.listar_gratis:
+        from nucleo.llm import OpenAICompat
+        cli = OpenAICompat("x", "https://openrouter.ai/api/v1", "OPENROUTER_API_KEY")
+        for m in cli.listar_modelos():
+            if m.endswith(":free"):
+                print(m)
         return
     if args.checar:
         print("Checando modelos...")
@@ -167,10 +189,14 @@ def main():
         tmp.replace(arq_estado)
 
     if args.refazer:
-        mapa = {"a": ["traducao_ko"], "b": ["traducao_en"], "revisao": ["revisao", "encurtadas_tmp"]}
+        mapa = {"a": ["traducao_ko"], "b": ["traducao_en"],
+                "revisao": ["revisao", "encurtadas_tmp", "adaptacao_blocos", "adaptacao_contexto"],
+                "adaptacao": []}
         alvos = ["a", "b", "revisao"] if "tudo" in args.refazer else args.refazer
         if any(x in alvos for x in ("a", "b")):
             alvos = list(set(alvos) | {"revisao"})  # tradução nova exige revisão nova
+        if "adaptacao" in alvos:
+            print(f"  {adaptador.desfazer(estado)} adaptações desfeitas; o adaptador vai rodar de novo.")
         for alvo in alvos:
             for chave in mapa[alvo]:
                 estado.pop(chave, None)
@@ -265,14 +291,26 @@ def main():
         salvar()
     tempos["revisor"] = time.time() - t
 
-    # 5. Checagem automática + encurtador
+    # 5. Adaptador: naturaliza olhando a cena inteira (continuidade, tempos verbais, decalques)
+    t = time.time()
+    acfg = cfg.get("adaptador", {})
+    adaptou = False
+    if acfg.get("ativo") and not args.sem_adaptador:
+        cliente_ad = criar_cliente(acfg)
+        res = adaptador.adaptar(cliente_ad, falas, estado, salvar, qa_cfg, glossario, acfg,
+                                contexto_extra=args.contexto or acfg.get("contexto", ""))
+        adaptou = True
+        print(f"  Adaptador: {res['mudadas']} legendas naturalizadas em {res['blocos']} bloco(s).")
+        tempos["adaptador"] = time.time() - t
+
+    # 6. Checagem automática + encurtador
     t = time.time()
     textos = {fid: r["texto"] for fid, r in estado.get("revisao", {}).items()}
     com_fala = [f for f in falas if textos.get(str(f["id"]))]   # o texto de tela nunca é encurtado
     _, problemas = qa.checar(com_fala, textos, qa_cfg)
     if problemas and qa_cfg.get("encurtar_automatico", True):
         longas = [f for f in falas if str(f["id"]) in problemas and textos.get(str(f["id"]))]
-        print(f"5. {len(longas)} falas fora do padrão; pedindo versões mais curtas...")
+        print(f"6. {len(longas)} falas fora do padrão; pedindo versões mais curtas...")
         cli = cliente_rev or criar_cliente(cfg["tradutor_ko"] if args.ko else cfg["tradutor_en"])
         agentes.encurtar(cli, longas, estado, salvar, qa_cfg, glossario,
                          tamanho_lote=rcfg.get("tamanho_lote_encurtar", 25))
@@ -285,21 +323,26 @@ def main():
                                    qa_cfg, tcfg.get("posicao", "topo"))
     arq_srt = pasta_saida / f"{nome}.pt-BR.srt"
     saida.escrever_srt(eventos, arq_srt)
+    if adaptou:   # versão sem o adaptador, para comparar lado a lado no revisar.py
+        sem = {fid: {**r, "texto": adaptador.texto_base(r)} for fid, r in estado.get("revisao", {}).items()}
+        saida.escrever_srt(saida.montar_eventos(falas, sem, estado.get("revisao_tela", {}), qa_cfg,
+                                                tcfg.get("posicao", "topo")),
+                           pasta_saida / f"{nome}.revisada.pt-BR.srt")
     arq_rel = pasta_saida / f"{nome}.relatorio.md"
     escrever_relatorio(arq_rel, nome, falas, estado, problemas, ajustes, tempos)
     print(f"\nLegenda: {arq_srt}\nRelatório: {arq_rel}")
 
-    # 6. Vídeo
+    # 7. Vídeo
     modo = args.modo or cfg.get("video", {}).get("modo", "soft")
     if args.video and modo != "nenhum":
         vcfg = cfg.get("video", {})
         if modo == "soft":
             arq_video = pasta_saida / f"{nome}.pt-BR.mkv"
-            print("6. Adicionando a faixa de legenda ao vídeo (softsub)...")
+            print("7. Adicionando a faixa de legenda ao vídeo (softsub)...")
             video.softsub(args.video, arq_srt, arq_video)
         else:
             arq_video = pasta_saida / f"{nome}.pt-BR.legendado.mp4"
-            print("6. Gravando a legenda na imagem (hardsub)...")
+            print("7. Gravando a legenda na imagem (hardsub)...")
             video.hardsub(args.video, arq_srt, arq_video, encoder=vcfg.get("encoder", "h264_nvenc"),
                           estilo=vcfg.get("estilo"))
         print(f"Vídeo: {arq_video}")

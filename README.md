@@ -31,10 +31,11 @@ flowchart LR
     KO --> AL{{Alinhamento<br/>palavra → fala}}
     AL --> TA[Tradutor A<br/>KO → PT<br/>qwen3:4b local]
     AL --> TB[Tradutor B<br/>EN → PT<br/>qwen3:4b local]
-    TA --> RV[Revisor<br/>Mistral · Groq · Gemini · Ollama]
+    TA --> RV[Revisor<br/>Groq · Gemini · Ollama]
     TB --> RV
-    GL[(Glossário)] -.-> TA & TB & RV
-    RV --> QA{{Checagem<br/>42 car/linha · 17 car/s}}
+    RV --> AD[Adaptador<br/>cena inteira · Gemini]
+    GL[(Glossário)] -.-> TA & TB & RV & AD
+    AD --> QA{{Checagem<br/>42 car/linha · 17 car/s}}
     QA -->|fora do padrão| EC[Encurtador]
     EC --> QA
     QA --> SRT[📄 .srt PT-BR]
@@ -50,15 +51,16 @@ flowchart LR
 - **Robusto a limites de API:** controle de ritmo por tokens/minuto (lendo os cabeçalhos `x-ratelimit-*`), divisão automática de lotes grandes demais, espera inteligente em limites diários móveis e progresso salvo a cada lote — dá para interromper e continuar.
 - **Saída estruturada e validada:** todos os agentes respondem em JSON com schema; IDs que faltam são pedidos de novo; um corretor que reescreve demais é ignorado.
 - **Texto de tela separado da fala:** títulos e comentários da edição (`[Jogo de aquecimento]`, `(Rindo muito)`) saem numa legenda própria no topo da tela, traduzidos e revisados à parte e nunca encurtados; a fala fica embaixo, com o limite de leitura só para ela.
+- **Adaptador de cena inteira:** depois do revisor, um agente lê o episódio em blocos grandes, com um resumo de quem fala e do tom, e naturaliza o português: costura frases partidas entre legendas, troca decalques ("Vou ter muita diversão" → "Vou me divertir muito"), acerta gerúndio e particípio e a concordância de gênero. Devolve só o que mudou (um vídeo de 15 min ≈ 4 requisições), e travas no código descartam mudança que some com nome do glossário ou estoura o limite.
 - **Revisão econômica:** uma triagem sem IA aceita as falas em que as duas traduções já concordam, e o revisor só escreve texto quando muda algo — menos tempo no modelo local e menos cota nas APIs.
 - **Sala de revisão:** vídeo e legenda lado a lado com a lista de falas, avisos de leitura e comparação entre versões; detecta sozinha o vídeo baixado e a tradução nova.
 - **Padrão de legenda profissional:** máx. 2 linhas × 42 caracteres e 17 caracteres por segundo; o que estoura volta para o agente encurtar.
 
 ## Comparação de revisores
 
-O revisor é a etapa que mais pesa na qualidade e a única que depende de API externa. O script [`comparar_revisores.py`](comparar_revisores.py) roda **Mistral, Groq, Gemini e um modelo local (Ollama)** sobre exatamente as mesmas entradas e o mesmo prompt, e mede tempo, tokens, custo e qualidade (automática + avaliação humana cega).
+O revisor é a etapa que mais pesa na qualidade e a única que depende de API externa. O script [`comparar_revisores.py`](comparar_revisores.py) roda **Groq, Gemini e um modelo local (Ollama)** sobre exatamente as mesmas entradas e o mesmo prompt, e mede tempo, tokens, custo e qualidade (automática + avaliação humana cega).
 
-Cada provedor usa os recursos da própria API no mesmo patamar: saída estruturada com schema validado pela API (nativo no Gemini e no Ollama, `json_schema` estrito na Mistral e na Groq, com recuo automático se o modelo não aceitar) e raciocínio no nível baixo onde o modelo tem (gpt-oss na Groq, Gemini 3.x).
+Cada provedor usa os recursos da própria API no mesmo patamar: saída estruturada com schema validado pela API (nativo no Gemini e no Ollama, `json_schema` estrito na Groq, com recuo automático se o modelo não aceitar) e raciocínio no nível baixo onde o modelo tem (gpt-oss na Groq, Gemini 3.x).
 
 <!-- RESULTADOS:INICIO -->
 _Resultados em andamento — a tabela é gerada automaticamente por `python comparar_revisores.py --nome <episódio> --avaliar --readme`._
@@ -101,13 +103,13 @@ Copie `.env.exemplo` para `.env` e preencha as chaves que for usar (todas têm c
 
 | Variável | Onde criar |
 |---|---|
-| `MISTRAL_API_KEY` | https://console.mistral.ai/api-keys |
 | `GROQ_API_KEY` | https://console.groq.com/keys |
 | `GEMINI_API_KEY` | https://aistudio.google.com/apikey |
+| `OPENROUTER_API_KEY` | https://openrouter.ai/keys (reserva do adaptador) |
 
 ```powershell
 python traduzir.py --checar              # testa modelos do pipeline, chaves e ffmpeg
-python comparar_revisores.py --checar    # testa os quatro revisores da comparação
+python comparar_revisores.py --checar    # testa os revisores da comparação
 ```
 
 ## Uso
@@ -125,13 +127,15 @@ python transcrever.py --video entrada\ep01.mkv --idioma ko
 python traduzir.py --ko saida\ep01.ko.srt --en entrada\ep01.en.srt --video entrada\ep01.mkv --modo soft
 ```
 
-**Saída** (`saida/`): `ep01.pt-BR.srt`, `ep01.relatorio.md` (alertas, falas encurtadas, o que ainda estoura) e o vídeo com a legenda.
+**Saída** (`saida/`): `ep01.pt-BR.srt`, `ep01.revisada.pt-BR.srt` (a mesma legenda antes do adaptador, para comparar), `ep01.relatorio.md` (alertas, falas encurtadas, o que ainda estoura) e o vídeo com a legenda.
 
 | Opção | Efeito |
 |---|---|
 | `--modo soft` | legenda como faixa no MKV (instantâneo, sem perda) |
 | `--modo hard` | legenda gravada na imagem (MP4, encoder NVENC com fallback para CPU) |
-| `--refazer a\|b\|revisao\|tudo` | descarta o progresso salvo de uma etapa |
+| `--refazer a\|b\|revisao\|adaptacao\|tudo` | descarta o progresso salvo de uma etapa |
+| `--contexto "..."` | conta ao adaptador do que é o vídeo e quem fala (ex.: `"live de jogos da Jisoo; quem fala é mulher"`) |
+| `--sem-adaptador` | pula a naturalização |
 | `--glossario arquivo.yaml` | glossário específico de uma série |
 
 **Conferir no vídeo:** `python revisar.py` abre a sala de revisão no navegador, já com o vídeo e a tradução do episódio mais recente, a fala embaixo e o texto de tela no topo, e recarrega sozinha quando uma tradução nova fica pronta (detalhes no [passo a passo](PASSO_A_PASSO.md#6-conferir-no-vídeo)).
@@ -153,6 +157,7 @@ Resumo abaixo; o raciocínio completo está em [`DECISOES.md`](DECISOES.md).
 | Schema validado pela API em todos os provedores | Sem isso, o modelo às vezes devolve JSON fora do formato e o pedido é repetido, gastando tempo e cota. Onde a API não aceita, o cliente recua sozinho para um formato mais simples. |
 | Raciocínio "low" igual para todos | Modelos que "pensam" cobram esse pensamento como saída; deixar um no padrão e outro no mínimo distorceria custo e tempo da comparação. |
 | Texto de tela e fala em camadas separadas | A legenda oficial junta as duas na mesma linha, mas o Whisper só ouve a fala. Misturadas, o revisor perdia o texto de tela ao escolher a tradução do coreano e o encurtador o cortava para caber no limite (34 de 95 sumiram na primeira rodada). Separadas, cada camada segue o próprio fluxo, e o texto de tela vai para o topo com `{\an8}`, padrão dos streamings. |
+| Adaptador separado do revisor, com a cena inteira | O revisor acerta o sentido fala por fala, mas a legenda saía literal: frases partidas sem continuidade, decalques do inglês, *to be* ao pé da letra. Naturalizar pede contexto longo, então virou uma etapa própria no Gemini (blocos de ~120 falas + resumo do episódio, cerca de 4 requisições por vídeo), que só devolve o que mudou e passa por travas no código. |
 | Revisão econômica (triagem + saída mínima) | Num modelo local, o que custa tempo é o texto gerado: o revisor reescrevia a legenda inteira mesmo quando só escolhia A ou B (~50 tokens por fala; quase 1 h num vídeo de 15 min com o `qwen3:8b`). Agora ele devolve só a escolha, e as falas em que A e B já concordam nem vão ao modelo. A triagem é determinística, então é igual para todos os revisores. |
 | Contexto de 4096 no Ollama | Com 4 GB de VRAM, o contexto (KV cache) disputa espaço com o modelo; um contexto menor deixa mais camadas na GPU. A comparação registra quanto do modelo ficou na placa. |
 | Avaliação humana cega | Métricas automáticas não medem naturalidade; notas sem saber qual modelo produziu cada versão evitam viés. |
@@ -163,6 +168,7 @@ Resumo abaixo; o raciocínio completo está em [`DECISOES.md`](DECISOES.md).
 traduzir.py              pipeline de tradução (alinhamento → tradutores → revisor → checagem → vídeo)
 transcrever.py           legenda a partir do áudio (Whisper)
 comparar_revisores.py    benchmark de revisores: custo, tempo, qualidade, avaliação cega
+adaptar.py               roda só o adaptador sobre uma revisão que já existe
 revisar.py               sala de revisão local: vídeo + legendas no navegador, recarrega sozinha
 revisao/index.html       a página da sala de revisão
 config.yaml              modelos, limites, provedores e preços
@@ -170,6 +176,7 @@ glossario.yaml           regras de adaptação (honoríficos, tom, termos)
 nucleo/
   alinhar.py             casa falas KO/EN por tempo (legenda ou palavra)
   agentes.py             prompts e execução em lotes com retomada
+  adaptador.py           naturalização por cena: resumo, blocos, travas de segurança
   llm.py                 clientes Ollama, Gemini, OpenAI-compatível; ritmo, uso e reserva
   qa.py                  quebra de linha, velocidade de leitura, sobreposição
   tela.py                separa texto de tela e fala; tradutor e revisor de tela

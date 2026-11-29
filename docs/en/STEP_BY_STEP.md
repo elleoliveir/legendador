@@ -44,9 +44,9 @@ ollama pull qwen3:4b
 Copy `.env.exemplo` to `.env` (in the same folder as `traduzir.py`) and fill in:
 
 ```
-MISTRAL_API_KEY=...
 GROQ_API_KEY=...
 GEMINI_API_KEY=...
+OPENROUTER_API_KEY=...
 ```
 
 No quotes, no spaces. `.env` never goes to GitHub.
@@ -99,6 +99,20 @@ python traduzir.py --ko entrada\ID.ko.srt --en entrada\ID.en.srt --video entrada
 
 On-screen text from the official subtitles (`[...]`, `(...)`) comes out as its own subtitle at the top of the screen; speech stays at the bottom. To keep everything in the same subtitle, set `tela: posicao: junto` in `config.yaml`.
 
+After the reviewer, the **adapter** reads the whole scene and makes the Portuguese sound spoken (continuity between subtitles, gerunds, no English calques). Telling it what the video is about improves gender agreement and tone:
+
+```powershell
+python traduzir.py --ko saida\ID.ko.srt --en entrada\ID.en.srt --contexto "Jisoo's gaming live; the speaker is a woman"
+```
+
+To test only the adapter on an existing review (without paying again for translators and reviewer), for example Groq's in the comparison:
+
+```powershell
+python adaptar.py --nome ID --de groq --contexto "Jisoo's gaming live; the speaker is a woman"
+```
+
+If Gemini's quota runs out, it switches to the OpenRouter fallback on its own. To see which free models your key can use: `python traduzir.py --listar-gratis`.
+
 The result goes to `saida\`. Start with `ID.relatorio.md`: it lists the lines where the reviewer had doubts, with the Korean, the English and both translations side by side.
 
 ## 6. Check it on the video
@@ -148,7 +162,7 @@ Two ways to fix it:
 
 ```powershell
 ollama pull qwen3:8b
-python comparar_revisores.py --nome ID --provedores mistral groq ollama
+python comparar_revisores.py --nome ID --provedores groq ollama
 python comparar_revisores.py --nome ID --provedores gemini        # can be on another day
 ```
 

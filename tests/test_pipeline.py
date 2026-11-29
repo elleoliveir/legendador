@@ -13,7 +13,9 @@ def rodar(projeto, *args):
 def test_traducao_ponta_a_ponta(projeto):
     rodar(projeto, "traduzir.py", "--ko", "exemplos/demo.ko.srt", "--en", "exemplos/demo.en.srt")
     srt = (projeto / "saida" / "demo.pt-BR.srt").read_text(encoding="utf-8")
-    assert "[PT]" in srt and "-->" in srt
+    assert "[AD]" in srt and "-->" in srt                  # passou pelo adaptador
+    sem = (projeto / "saida" / "demo.revisada.pt-BR.srt").read_text(encoding="utf-8")
+    assert "[PT]" in sem and "[AD]" not in sem              # versão de antes do adaptador
     estado = json.loads((projeto / "trabalho" / "demo" / "estado.json").read_text(encoding="utf-8"))
     assert estado["traducao_ko"] and estado["traducao_en"] and estado["revisao"]
     # rodar de novo retoma o progresso salvo
@@ -91,6 +93,25 @@ def test_texto_de_tela_vai_para_o_topo_e_nao_entra_na_fala(projeto):
     rodar(projeto, "traduzir.py", "--en", "exemplos/tela.en.srt")
     srt = (projeto / "saida" / "tela.pt-BR.srt").read_text(encoding="utf-8")
     assert "{\\an8}[PT] [Warm-up game]" in srt and "{\\an8}[PT] [Akinator]" in srt
-    assert "\n[PT] This is a game" in srt                       # a fala sai sem o texto de tela
+    assert "\n[AD] This is a game" in srt                       # a fala sai sem o texto de tela
     estado = json.loads((projeto / "trabalho" / "tela" / "estado.json").read_text(encoding="utf-8"))
     assert "2" not in estado["revisao"] and estado["revisao_tela"]["2"]["texto"] == "[PT] [Akinator]"
+
+
+def test_adaptar_uma_revisao_da_comparacao(projeto):
+    rodar(projeto, "traduzir.py", "--ko", "exemplos/demo.ko.srt", "--en", "exemplos/demo.en.srt")
+    rodar(projeto, "comparar_revisores.py", "--nome", "demo", "--provedores", "alfa")
+    saida = rodar(projeto, "adaptar.py", "--nome", "demo", "--de", "alfa")
+    pasta = projeto / "resultados" / "demo" / "alfa.adaptada"
+    assert "[AD]" in (pasta / "legenda.pt-BR.srt").read_text(encoding="utf-8")
+    m = json.loads((pasta / "metricas.json").read_text(encoding="utf-8"))
+    assert m["adaptadas"] > 0 and m["origem"] == "alfa"
+    # a revisão original fica intacta
+    orig = json.loads((projeto / "resultados" / "demo" / "alfa" / "estado.json").read_text(encoding="utf-8"))
+    assert not any(r.get("adaptada") for r in orig["revisao"].values())
+    assert "retomado" in rodar(projeto, "adaptar.py", "--nome", "demo", "--de", "alfa") or "naturalizadas" in saida
+    # o revisar.py mostra as duas versões com rótulos claros
+    import revisar
+    ep = next(e for e in revisar.listar_episodios(projeto) if e["nome"] == "demo")
+    rotulos = [x["rotulo"] for x in ep["legendas"]]
+    assert "Revisor alfa + adaptador" in rotulos and "Antes do adaptador" in rotulos

@@ -49,6 +49,8 @@ def _rotulo_legenda(rel, nome):
     if partes[0] == "saida":
         if arquivo == f"{nome}.pt-BR.srt":
             return "Tradução final", 0
+        if arquivo == f"{nome}.revisada.pt-BR.srt":
+            return "Antes do adaptador", 1
         if re.search(r"\.ko\.(srt|vtt)$", arquivo):
             return "Transcrição em coreano (Whisper)", 3
         return f"Saída: {arquivo}", 4
@@ -59,6 +61,8 @@ def _rotulo_legenda(rel, nome):
     pasta = partes[-2] if len(partes) >= 3 else "?"
     if pasta.startswith("_"):
         return f"Guardada: {pasta.strip('_').replace('_', ' ')}", 2
+    if pasta.endswith(".adaptada"):
+        return f"Revisor {pasta[: -len('.adaptada')]} + adaptador", 1
     return f"Revisor {pasta}", 1
 
 
@@ -77,14 +81,16 @@ def listar_episodios(raiz=RAIZ):
     saida = raiz / "saida"
     if saida.is_dir():
         for p in saida.glob("*.pt-BR.srt"):
-            ep(p.name[: -len(".pt-BR.srt")])
+            if not p.name.endswith(".revisada.pt-BR.srt"):     # a versão sem adaptador não é episódio
+                ep(p.name[: -len(".pt-BR.srt")])
     for nome, e in episodios.items():
         candidatos = []
         for pasta in ("saida", "entrada"):
             d = raiz / pasta
             if d.is_dir():
                 candidatos += [p for p in d.iterdir()
-                               if p.suffix.lower() in EXT_LEGENDA and RE_IDIOMA.sub("", p.stem) == nome]
+                               if p.suffix.lower() in EXT_LEGENDA
+                               and re.sub(r"\.revisada$", "", RE_IDIOMA.sub("", p.stem)) == nome]
         res = raiz / "resultados" / nome
         if res.is_dir():
             candidatos += sorted(res.glob("*/*.srt"))

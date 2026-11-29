@@ -52,11 +52,11 @@ faster-whisper's built-in reader uses PyAV, and newer PyAV releases (shipped wit
 
 ## 8. API-validated structured output
 
-Without a schema, models sometimes return malformed JSON and the batch is repeated, wasting time and quota. Each provider uses the strongest mechanism it offers: native schema (Gemini, Ollama) or strict `json_schema` (Mistral, Groq). If a model refuses strict mode, the client falls back on its own to plain `json_schema` and then to `json_object`. Even so, the code checks the returned `id`s and asks again for anything missing.
+Without a schema, models sometimes return malformed JSON and the batch is repeated, wasting time and quota. Each provider uses the strongest mechanism it offers: native schema (Gemini, Ollama) or strict `json_schema` (Groq, OpenRouter). If a model refuses strict mode, the client falls back on its own to plain `json_schema` and then to `json_object`. Even so, the code checks the returned `id`s and asks again for anything missing.
 
 ## 9. Respect limits instead of crashing into them
 
-Free tiers limit different things: Gemini, requests per day (20 per model in the test); Groq, tokens per minute (8k) and per day (200k); Mistral, requests per second.
+Free tiers limit different things: Gemini, requests per day (20 per model in the test); Groq, tokens per minute (8k) and per day (200k); OpenRouter, 20 requests per minute and 50 per day on free models.
 
 - **Groq:** the client estimates each request's size, tracks a 60 s window and the `x-ratelimit-remaining-tokens` / `x-ratelimit-reset-tokens` headers, and waits before going over. Requests that would never fit raise `LoteGrandeDemais` before being sent, and the batch is split.
 - **Rolling daily limit:** if the API says "try again in 1m30s", it's worth waiting; if the wait is long, the quota is exhausted.
@@ -64,13 +64,13 @@ Free tiers limit different things: Gemini, requests per day (20 per model in the
 - **Across providers:** `ComReserva` switches provider when the primary's quota runs out.
 - **Progress saved per batch:** any interruption resumes where it stopped.
 
-## 10. Mistral as the primary reviewer
+## 10. Groq as the primary reviewer
 
-Gemini's free quota (20 requests per day per model) ran out in the middle of the first test episode. Mistral offers a much larger free tier, in exchange for possibly using the submitted data for training (it can be turned off). Since the subtitles are from public videos, the trade-off was acceptable; Gemini became the automatic fallback.
+Gemini's free quota (20 requests per day per model) ran out in the middle of the first test episode, back when every reviewer batch was one request. The first switch was to Mistral, but its large model isn't available on the free plan, and later the API started requiring an active Experiment plan (error 402), which may also use the submitted data for training. Groq (`gpt-oss-120b`) reviewed the whole episode on the free tier, with 98% of the lines within spec, and became the primary reviewer; Gemini stayed as the automatic fallback and moved to where its long context pays off most: the adapter (decision 15).
 
 ## 11. A fair comparison between reviewers
 
-To compare Mistral, Groq, Gemini and Ollama:
+To compare Groq, Gemini and Ollama:
 
 - **Same inputs and same prompt.** All of them review the same A and B translations, saved beforehand; changing the prompt per model would make the difference come from the prompt.
 - **Same configuration level.** "Low" reasoning where the model has it (Groq gpt-oss, Gemini 3.x) and off on local `qwen3`; structured output on all. One model thinking at maximum and another at minimum would skew cost and time.
@@ -112,3 +112,17 @@ To compare Mistral, Groq, Gemini and Ollama:
 ## 14. No third-party content in the repository
 
 Videos, official subtitles, translations of the test episode and the evaluation spreadsheet stay out of Git (`.gitignore`). The repository publishes code, metrics and the comparison table. Tests use synthetic subtitles written for the project.
+
+## 15. Whole-scene adapter
+
+Watching the first reviewed subtitles, the meaning was right but the Portuguese sounded translated: sentences split across two subtitles with no continuity ("Eu jogava jogos de tiro e me" / "divertia muito..."), stray fragments ("Meu", "Eu"), English calques ("Vou ter muita diversão jogando", from *I'll have a lot of fun*), *to be* translated word for word, and infinitives where Portuguese uses a gerund or a participle.
+
+The cause was the design, not just the model: the translators see only a few neighboring lines, the reviewer's job is to pick between A and B (in economy mode most lines become "keep B"), the triage accepts without AI the lines where A and B agree — often precisely on the literal version — and Groq sees only 25 lines at a time because of its tokens-per-minute limit.
+
+So a dedicated step was added after the reviewer:
+
+- **Long context.** The adapter reads blocks of ~120 lines, with 8 neighbors on each side as context, plus a one-call summary of the episode (who speaks, their gender, tone, recurring terms). That's why it uses Gemini: with a 1M-token context, a 15-minute video takes about 4 requests, well within 20 per day. The fallback is a pinned free OpenRouter model (no automatic routing, which would mix styles within one episode).
+- **Only what changes.** The model returns only the subtitles it rewrote; the rest costs no output tokens.
+- **Code-side guards.** Every change is checked: an id outside the block, empty text or the letter "A"/"B" in place of the text, a glossary name that disappeared (unless it moved to the neighboring subtitle) and a subtitle far over the limit are discarded, and the line stays as the reviewer left it.
+- **Timing stays fixed.** The adapter may move words from one subtitle to its neighbor, but every `id` keeps existing; it never merges or deletes subtitles.
+- **Comparable.** The previous version is kept (`texto_antes_de_adaptar` and `saida/<ep>.revisada.pt-BR.srt`), and `adaptar.py` runs the adapter on the comparison's reviews without paying again for translators and reviewer; in `revisar.py`, both versions show side by side.

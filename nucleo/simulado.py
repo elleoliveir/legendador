@@ -36,6 +36,12 @@ class Simulado(ClienteBase):
     def _responder(self, usuario, schema):
         m = re.search(r"\[\s*\{", usuario)
         itens = json.JSONDecoder().raw_decode(usuario[m.start():])[0] if m else []
+        if "resumo" in schema["properties"]:                 # contexto do adaptador
+            return {"resumo": "Vídeo de teste.", "falantes": "uma pessoa", "tom": "descontraído",
+                    "termos": []}
+        if "mudancas" in schema["properties"]:               # adaptador: muda só o que tem [PT]
+            return {"mudancas": [{"id": i["id"], "texto": i["pt"].replace("[PT]", "[AD]")}
+                                 for i in itens if not i.get("ctx") and "[PT]" in i["pt"]]}
         if "telas" in schema["properties"]:                  # revisor de tela: aprova tudo
             return {"telas": [{"id": i["id"], "texto": ""} for i in itens]}
         if "revisoes" in schema["properties"]:

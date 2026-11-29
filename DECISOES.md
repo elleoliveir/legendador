@@ -52,11 +52,11 @@ O leitor interno do `faster-whisper` usa o PyAV, e versões novas do PyAV (que v
 
 ## 8. Saída estruturada validada pela API
 
-Sem schema, modelos às vezes devolvem JSON fora do formato e o lote é repetido, gastando tempo e cota. Cada provedor usa o mecanismo mais forte que oferece: schema nativo (Gemini, Ollama) ou `json_schema` estrito (Mistral, Groq). Se um modelo recusar o modo estrito, o cliente recua sozinho para `json_schema` simples e depois para `json_object`. Mesmo assim, o código confere os `id` devolvidos e pede de novo o que faltar.
+Sem schema, modelos às vezes devolvem JSON fora do formato e o lote é repetido, gastando tempo e cota. Cada provedor usa o mecanismo mais forte que oferece: schema nativo (Gemini, Ollama) ou `json_schema` estrito (Groq, OpenRouter). Se um modelo recusar o modo estrito, o cliente recua sozinho para `json_schema` simples e depois para `json_object`. Mesmo assim, o código confere os `id` devolvidos e pede de novo o que faltar.
 
 ## 9. Respeitar limites em vez de colidir com eles
 
-As camadas gratuitas limitam coisas diferentes: o Gemini, requisições por dia (20 por modelo no teste); a Groq, tokens por minuto (8 mil) e por dia (200 mil); a Mistral, requisições por segundo.
+As camadas gratuitas limitam coisas diferentes: o Gemini, requisições por dia (20 por modelo no teste); a Groq, tokens por minuto (8 mil) e por dia (200 mil); a OpenRouter, 20 requisições por minuto e 50 por dia nos modelos gratuitos.
 
 - **Groq:** o cliente estima o tamanho de cada pedido, acompanha uma janela de 60 s e os cabeçalhos `x-ratelimit-remaining-tokens` / `x-ratelimit-reset-tokens`, e espera antes de estourar. Pedidos que nunca caberiam levantam `LoteGrandeDemais` antes de serem enviados, e o lote é dividido.
 - **Limite diário móvel:** se a API diz "tente de novo em 1m30s", vale esperar; se a espera for longa, é cota esgotada.
@@ -64,13 +64,13 @@ As camadas gratuitas limitam coisas diferentes: o Gemini, requisições por dia 
 - **Entre provedores:** `ComReserva` troca de provedor quando a cota do principal acaba.
 - **Progresso salvo por lote:** qualquer interrupção é retomada de onde parou.
 
-## 10. Mistral como revisor principal
+## 10. Groq como revisor principal
 
-A cota gratuita do Gemini (20 requisições por dia por modelo) acabou no meio do primeiro episódio de teste. A Mistral oferece uma camada gratuita bem maior, com a contrapartida de poder usar os dados enviados para treino (há opção de desligar). Como as legendas são de vídeos públicos, a troca foi aceitável; o Gemini virou reserva automática.
+A cota gratuita do Gemini (20 requisições por dia por modelo) acabou no meio do primeiro episódio de teste, quando cada lote do revisor era uma requisição. A primeira troca foi para a Mistral, mas o modelo grande não está liberado no plano gratuito e, depois, a API passou a exigir o plano Experiment ativo (erro 402), que também pode usar os dados enviados para treino. A Groq (`gpt-oss-120b`) revisou o episódio inteiro no plano gratuito, com 98% das falas dentro do padrão, e virou a principal; o Gemini ficou como reserva automática e foi para onde o contexto longo dele rende mais: o adaptador (decisão 15).
 
 ## 11. Comparação justa entre revisores
 
-Para comparar Mistral, Groq, Gemini e Ollama:
+Para comparar Groq, Gemini e Ollama:
 
 - **Mesmas entradas e mesmo prompt.** Todos revisam as mesmas traduções A e B, salvas antes; mudar o prompt por modelo faria a diferença vir do prompt.
 - **Mesmo patamar de configuração.** Raciocínio em "low" onde o modelo tem (Groq gpt-oss, Gemini 3.x) e desligado no `qwen3` local; saída estruturada em todos. Um modelo pensando no máximo e outro no mínimo distorceria custo e tempo.
@@ -112,3 +112,17 @@ Para comparar Mistral, Groq, Gemini e Ollama:
 ## 14. Nada de conteúdo de terceiros no repositório
 
 Vídeos, legendas oficiais, traduções do episódio de teste e a planilha de avaliação ficam fora do Git (`.gitignore`). O repositório publica código, métricas e a tabela comparativa. Os testes usam legendas sintéticas escritas para o projeto.
+
+## 15. Adaptador de cena inteira
+
+Ouvindo as primeiras legendas revisadas, o sentido estava certo, mas o português soava traduzido: frases partidas entre duas legendas sem continuidade ("Eu jogava jogos de tiro e me" / "divertia muito..."), pedaços soltos ("Meu", "Eu"), decalques do inglês ("Vou ter muita diversão jogando"), o verbo *to be* ao pé da letra e infinitivo onde o português usa gerúndio ou particípio.
+
+A causa era o desenho, não só o modelo: os tradutores veem poucas falas vizinhas, o revisor tem a tarefa de escolher entre A e B (no modo econômico, a maioria vira "fica com B"), a triagem aceita sem IA as falas em que A e B concordam, muitas vezes justamente na versão literal, e a Groq vê só 25 falas por vez por causa do limite de tokens por minuto.
+
+Por isso entrou uma etapa própria, depois do revisor:
+
+- **Contexto longo.** O adaptador lê blocos de ~120 falas, com 8 vizinhas de cada lado como contexto, e um resumo do episódio feito numa chamada só (quem fala, gênero, tom, termos recorrentes). Por isso usa o Gemini: com 1M de tokens de contexto, um vídeo de 15 minutos sai em cerca de 4 requisições, bem dentro das 20 por dia. A reserva é um modelo gratuito da OpenRouter, fixo (nada de roteamento automático, que misturaria estilos no mesmo episódio).
+- **Só o que muda.** O modelo devolve apenas as legendas que reescreveu; o resto não gasta tokens de saída.
+- **Travas no código.** Cada mudança é conferida: id de fora do bloco, texto vazio ou a letra "A"/"B" no lugar do texto, nome do glossário que sumiu (a não ser que tenha ido para a legenda vizinha) e legenda que estoura muito o limite são descartados, e a fala fica como o revisor deixou.
+- **Os tempos continuam fixos.** O adaptador pode passar palavras de uma legenda para a vizinha, mas cada `id` continua existindo; ele nunca junta nem apaga legendas.
+- **Comparável.** A versão anterior fica guardada (`texto_antes_de_adaptar` e `saida/<ep>.revisada.pt-BR.srt`), e o `adaptar.py` roda o adaptador sobre as revisões da comparação sem gastar de novo com tradutores e revisor; no `revisar.py`, as duas versões aparecem lado a lado.

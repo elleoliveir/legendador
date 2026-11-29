@@ -2,11 +2,11 @@
 
 **Português** · [English](docs/en/PROMPTS.md)
 
-Todos os prompts ficam em [`nucleo/agentes.py`](nucleo/agentes.py). Os exemplos abaixo foram capturados do próprio código, com uma fala de exemplo e um glossário mínimo, para mostrar exatamente o que cada modelo recebe.
+Os prompts ficam em [`nucleo/agentes.py`](nucleo/agentes.py), [`nucleo/tela.py`](nucleo/tela.py) e [`nucleo/adaptador.py`](nucleo/adaptador.py). Os exemplos abaixo foram capturados do próprio código, com uma fala de exemplo e um glossário mínimo, para mostrar exatamente o que cada modelo recebe.
 
 Princípios comuns a todos:
 
-- **Uma tarefa por agente.** Traduzir, revisar, encurtar e corrigir transcrição são agentes separados, cada um com instruções curtas e verificáveis.
+- **Uma tarefa por agente.** Traduzir, revisar, adaptar, encurtar e corrigir transcrição são agentes separados, cada um com instruções curtas e verificáveis.
 - **Saída em JSON com schema.** O código valida a resposta, confere se todos os `id` voltaram e pede de novo o que faltar; o schema também é enviado para a API (nativo ou `json_schema` estrito).
 - **O modelo nunca mexe na minutagem.** Ele recebe e devolve textos por `id`; tempos, quebra de linha e velocidade de leitura são calculados pelo código.
 - **Contexto, não instrução.** Falas vizinhas entram como contexto marcado "não traduzir", para manter coerência sem o modelo juntar falas.
@@ -54,7 +54,7 @@ Responda só com JSON: {"traducoes": [{"id": <id>, "texto": "<tradução>"}, ...
 
 ## 2. Revisor
 
-Recebe original, legenda inglesa e as duas traduções, decide a versão final e marca dúvidas. É o agente comparado entre Mistral, Groq, Gemini e Ollama em [`comparar_revisores.py`](comparar_revisores.py) — sempre com este mesmo prompt. O `max_caracteres` é calculado por fala a partir da duração (17 caracteres por segundo, no máximo 84).
+Recebe original, legenda inglesa e as duas traduções, decide a versão final e marca dúvidas. É o agente comparado entre Groq, Gemini e Ollama em [`comparar_revisores.py`](comparar_revisores.py) — sempre com este mesmo prompt. O `max_caracteres` é calculado por fala a partir da duração (17 caracteres por segundo, no máximo 84).
 
 **Modo econômico (padrão).** Antes do modelo, uma triagem sem IA aceita as falas em que A e B já concordam (90% ou mais de semelhança, com o glossário conferindo). No resto, o revisor só escreve texto quando muda alguma coisa: para "A" ou "B" sem mudança, devolve `texto` vazio e o código recupera a versão escolhida. Num modelo local, o que custa tempo é o texto gerado, então isso corta a maior parte da saída. O modo `completo` (o revisor sempre reescreve) continua disponível em `config.yaml` → `revisao.modo`.
 
@@ -190,4 +190,88 @@ TEXTOS DE TELA:
 "traducao": "[Jogo de aquecimento]"
 }
 ]
+```
+
+## 6. Adaptador (naturalização por cena)
+
+Roda depois do revisor. O revisor acerta o sentido fala por fala; o adaptador lê a cena inteira e deixa o português com cara de fala: continuidade entre legendas que partem uma frase, conectivos, gerúndio e particípio, o *to be* sem tradução ao pé da letra, interjeições. Fica em [`nucleo/adaptador.py`](nucleo/adaptador.py).
+
+- Blocos de ~120 falas (`tamanho_bloco`), com 8 vizinhas de cada lado marcadas `"ctx": true` (só contexto).
+- Com mais de um bloco, uma chamada antes faz o resumo do episódio (quem fala, gênero, tom, termos), que vai em todos os blocos.
+- O modelo devolve **só o que mudou**. O código descarta: id de fora do bloco, texto vazio ou "A"/"B", nome do glossário que sumiu (a não ser que tenha ido para a legenda vizinha) e legenda que estoura muito o `max`.
+- O registro (`coloquial`, `neutro` ou um texto seu) entra no item 7.
+
+**Sistema (registro coloquial)**
+
+```text
+Você é adaptador(a) de legendas para português do Brasil: o último passo antes da publicação.
+A tradução já foi revisada e o SENTIDO está certo. Seu trabalho é fazer a legenda soar como
+alguém falando português de verdade, lendo a cena inteira e não fala por fala.
+
+Cada item tem: id, pt (legenda atual), en (legenda oficial em inglês, referência de sentido),
+ko (coreano de transcrição automática, pode ter erros), max (limite de caracteres da legenda) e,
+às vezes, tela (texto que aparece na imagem). Itens com "ctx": true são só contexto: não mude.
+
+COMO ADAPTAR
+1. Continuidade. Uma frase muitas vezes começa numa legenda e termina na seguinte. A primeira
+   prepara a segunda (vírgula, conectivo ou reticências) e a segunda continua a primeira, sem
+   recomeçar. Ex.: "Eu jogava jogos de tiro e me" / "divertia muito quando era criança"
+   → "Quando era criança, eu jogava muito" / "jogo de tiro e me divertia demais".
+2. Pedaços soltos ("Eu", "Meu", "Então"): se é hesitação, deixe com reticências ("Eu...");
+   se é o começo de uma frase que continua na vizinha, redistribua as palavras entre as duas.
+   Nenhuma legenda fica vazia.
+3. Desfaça decalques do inglês e do coreano. Traduza a ideia, não a estrutura:
+   - "have fun" → "se divertir" ("Vou ter muita diversão jogando" → "Vou me divertir muito jogando").
+   - verbo "to be": escolha estar, ficar, ser, ter ou tire o verbo ("I'm so nervous" → "Tô muito
+     nervosa"; "It was so fun" → "Foi muito divertido!"; "I'm curious" → "Fiquei curiosa";
+     "There is one more" → "Tem mais uma").
+   - ação em andamento ou que se repete → gerúndio ("I'm playing" → "Tô jogando"; "going back
+     and forth" → "fico indo e voltando"); ação concluída ou estado resultante → particípio
+     ("The list got shorter" → "A lista diminuiu"; "It's decided" → "Tá decidido").
+   - nada de infinitivo solto onde o português conjuga o verbo.
+   - o português omite o pronome quando o verbo já diz quem é ("Eu acho que eu vou" → "Acho que vou").
+   - perguntas com auxiliar do inglês ("Do you...?", "Are you...?") viram perguntas diretas
+     ("Você é idol?", "Tem rabo?").
+4. Costure as falas com conectivos (e, mas, aí, então, porque, tipo, né) quando o original tem
+   essa ligação. No máximo um por legenda; não force.
+5. Interjeições em português: "Huh?" → "Hã?"/"Ué?"; "Wow" → "Uau!"/"Nossa!"; "Oh my god" →
+   "Meu Deus!"; "Yes!" de comemoração → "Isso!".
+6. Concordância de gênero com quem fala (veja FALANTES ou SOBRE O VÍDEO): "cansada", "animada", "obrigada".
+7. Registro: fala de vlog/live, coloquial brasileiro: pode usar 'pra', 'tá', 'tô', 'né', 'a gente'. Sem gírias regionais e sem palavrão que não esteja no original.
+8. Limites: NÃO mude o sentido, NÃO acrescente nem tire informação, NÃO traduza nomes próprios;
+   siga o glossário. Os tempos das legendas são fixos: cada id continua existindo, com texto.
+   Pode passar palavras de uma legenda para a vizinha, mas nunca junte duas em uma.
+   Respeite o max de cada legenda.
+
+SAÍDA: devolva SÓ as legendas que você mudou, no formato
+{"mudancas": [{"id": 12, "texto": "nova legenda"}]}.
+Se redistribuir palavras entre vizinhas, devolva as duas. Legenda que já está natural fica de fora.
+```
+
+**Usuário (exemplo: uma frase partida em duas legendas)**
+
+```text
+FALAS (em ordem):
+[{"id":41,"pt":"Eu jogava jogos de tiro e me","en":"I used to play shooting games and","ko":"어렸을 때 총 게임 하면서","max":40},{"id":42,"pt":"divertia muito quando era criança","en":"had a lot of fun when I was a kid","ko":"되게 재밌게 놀았어서","max":40}]
+
+SOBRE O VÍDEO (de quem pediu a legenda): live de jogos da Jisoo; quem fala é mulher
+
+GLOSSÁRIO
+Nomes próprios (grafia fixa): Jisoo
+```
+
+**Resposta esperada**
+
+```json
+{"mudancas": [{"id": 41, "texto": "Quando era criança, eu jogava muito"}, {"id": 42, "texto": "jogo de tiro e me divertia demais"}]}
+```
+
+**Resumo do episódio (sistema)**
+
+```text
+Você prepara o contexto para quem vai adaptar as legendas de um vídeo. Leia as legendas (em ordem) e responda em português do Brasil, curto:
+- resumo: 3 a 5 frases sobre o que acontece no vídeo;
+- falantes: quem fala, o gênero de cada um e com quem fala (público, convidado...);
+- tom: como é a conversa (ex.: descontraída, live de jogo, entrevista formal);
+- termos: nomes, jogos, bordões e piadas que se repetem (no máximo 12).
 ```

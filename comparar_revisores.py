@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compara revisores (Mistral, Groq, Gemini...) no mesmo episódio: custo, tempo e resultado.
+"""Compara revisores (Groq, Gemini, Ollama...) no mesmo episódio: custo, tempo e resultado.
 
 Todos recebem exatamente as mesmas entradas (KO, EN, tradução A e tradução B já prontas
 em trabalho/<nome>/estado.json), então a diferença vem só do revisor.

@@ -22,18 +22,21 @@ tradutor_en:
   tamanho_lote: 20
 
 # Revisor: compara KO, EN, A e B e decide a versão final.
-# Principal: Mistral (camada gratuita bem maior que a do Gemini). Se a cota dele acabar,
-# o script passa sozinho para a reserva (Gemini).
+# Principal: Groq (gratuito; o cliente respeita sozinho o limite de tokens por minuto e por dia).
+# Se a cota acabar, o script passa sozinho para a reserva (Gemini).
 revisor:
   ativo: true
   provedor: openai                 # qualquer API no formato OpenAI
-  url: https://api.mistral.ai/v1
-  chave: MISTRAL_API_KEY           # nome da variável no arquivo .env
-  modelo: mistral-medium-latest    # o Large não está liberado no plano gratuito (erro 403 tier_not_allowed)
+  url: https://api.groq.com/openai/v1
+  chave: GROQ_API_KEY              # nome da variável no arquivo .env
+  modelo: openai/gpt-oss-120b
   temperatura: 0.2
-  tamanho_lote: 60
-  tamanho_lote_encurtar: 60
-  pausa_entre_chamadas: 2          # a camada gratuita aceita ~1 requisição por segundo
+  tamanho_lote: 25
+  tamanho_lote_encurtar: 25
+  pausa_entre_chamadas: 2
+  limite_tokens_minuto: 8000       # camada gratuita
+  limite_tokens_dia: 200000
+  raciocinio: low
   reserva:
     provedor: gemini
     modelo: gemini-3.8-flash
@@ -42,16 +45,6 @@ revisor:
     pausa_entre_chamadas: 4
     raciocinio: low
 
-  # --- Alternativa: Groq (gratuito e rápido; o cliente controla o limite de tokens/min) ---
-  # provedor: openai
-  # url: https://api.groq.com/openai/v1
-  # chave: GROQ_API_KEY
-  # modelo: openai/gpt-oss-120b
-  # tamanho_lote: 25
-  # pausa_entre_chamadas: 2
-  # limite_tokens_minuto: 8000
-  # limite_tokens_dia: 200000
-  # raciocinio: low
   # --- Alternativa: 100% local (sem cota nenhuma, mais lento e menos preciso) ---
   # provedor: ollama
   # modelo: qwen3:8b
@@ -67,6 +60,32 @@ revisao:
 tela:
   separar: true              # tira [..] e (..) da fala; traduz e revisa à parte; nunca encurta
   posicao: topo              # topo = legenda própria no topo da tela ({\an8}) | junto = 1ª linha da fala
+
+# Adaptador: depois do revisor, naturaliza a legenda lendo a cena inteira (continuidade entre
+# legendas, conectivos, gerúndio/particípio, "to be" ao pé da letra, interjeições).
+# Custo baixo: blocos grandes + 1 resumo do episódio (um vídeo de 15 min ≈ 4 requisições) e o
+# modelo só devolve o que mudou. Precisa de contexto longo, por isso Gemini (1M de tokens).
+adaptador:
+  ativo: true
+  provedor: gemini
+  modelo: gemini-3.8-flash
+  modelos_reserva: [gemini-3.7-flash, gemini-3.6-flash, gemini-3.5-flash, gemini-2.5-flash]
+  temperatura: 0.4                 # um pouco mais solto que o revisor: precisa reescrever
+  raciocinio: low                  # medium = melhor costura entre falas, mais tokens de saída
+  pausa_entre_chamadas: 4
+  tamanho_bloco: 120               # falas por chamada (0 = episódio inteiro numa chamada só)
+  sobreposicao: 8                  # falas vizinhas mandadas como contexto (não são alteradas)
+  resumo: true                     # 1 chamada com o episódio inteiro: quem fala, tom, termos
+  registro: coloquial              # coloquial (pra, tá, tô, né) | neutro | ou um texto seu
+  contexto: ""                     # ou use --contexto, ex.: "live de jogos da Jisoo; quem fala é mulher"
+  tamanho_lote_encurtar: 60
+  reserva:                         # OpenRouter, modelos gratuitos (:free): 20/min e 50/dia
+    provedor: openai
+    url: https://openrouter.ai/api/v1
+    chave: OPENROUTER_API_KEY
+    modelo: google/gemma-4-31b-it:free   # veja os liberados: python traduzir.py --listar-gratis
+    temperatura: 0.4
+    pausa_entre_chamadas: 3.5
 
 # Checagem automática (sem IA)
 qa:
@@ -107,28 +126,14 @@ transcricao:
 # Comparação de revisores (comparar_revisores.py): mesmos dados, revisores diferentes.
 # Ajustes por provedor (todos no mesmo patamar):
 #   - saída estruturada: schema nativo da API (Gemini, Ollama) ou json_schema estrito
-#     (Mistral, Groq), com recuo automático para formatos mais simples se a API recusar;
-#   - raciocínio: "low" onde o modelo tem (Groq gpt-oss, Gemini 3.x); desligado no qwen3 local;
-#     o Mistral Large não é um modelo de raciocínio.
+#     (Groq), com recuo automático para formatos mais simples se a API recusar;
+#   - raciocínio: "low" onde o modelo tem (Groq gpt-oss, Gemini 3.x); desligado no qwen3 local.
 # Preços em US$ por milhão de tokens (camada paga), usados só para estimar "custo se fosse pago".
 # Conferidos em nov/2026 — confira de novo antes de publicar:
-#   Mistral Medium (mistral-medium-latest): preencha com o valor de mistral.ai/pricing
-#   (o Large 4, 1,36 / 4,18, não está liberado no plano gratuito)
 #   Groq gpt-oss-120b: 0,15 / 0,60                       (console.groq.com/docs)
 #   Gemini 3.8 Flash: 0,75 / 3,75 (promocional até 31/12/2026; dobra em 2027)
 comparacao:
   provedores:
-    mistral:
-      provedor: openai
-      url: https://api.mistral.ai/v1
-      chave: MISTRAL_API_KEY
-      modelo: mistral-medium-latest  # disponível no plano gratuito
-      temperatura: 0.2
-      tamanho_lote: 60
-      tamanho_lote_encurtar: 60
-      pausa_entre_chamadas: 2
-      preco_entrada: null            # preencha (US$ por milhão) para estimar o "custo se fosse pago"
-      preco_saida: null
     groq:
       provedor: openai
       url: https://api.groq.com/openai/v1

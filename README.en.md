@@ -31,10 +31,11 @@ flowchart LR
     KO --> AL{{Alignment<br/>word → line}}
     AL --> TA[Translator A<br/>KO → PT<br/>local qwen3:4b]
     AL --> TB[Translator B<br/>EN → PT<br/>local qwen3:4b]
-    TA --> RV[Reviewer<br/>Mistral · Groq · Gemini · Ollama]
+    TA --> RV[Reviewer<br/>Groq · Gemini · Ollama]
     TB --> RV
-    GL[(Glossary)] -.-> TA & TB & RV
-    RV --> QA{{Checks<br/>42 chars/line · 17 chars/s}}
+    RV --> AD[Adapter<br/>whole scene · Gemini]
+    GL[(Glossary)] -.-> TA & TB & RV & AD
+    AD --> QA{{Checks<br/>42 chars/line · 17 chars/s}}
     QA -->|out of spec| EC[Shortener]
     EC --> QA
     QA --> SRT[📄 PT-BR .srt]
@@ -50,15 +51,16 @@ flowchart LR
 - **Robust to API limits:** tokens-per-minute pacing (reading the `x-ratelimit-*` headers), automatic splitting of oversized batches, smart waiting on rolling daily limits, and progress saved after every batch — you can stop and resume anytime.
 - **Structured, validated output:** every agent answers in schema-constrained JSON; missing IDs are requested again; a corrector that rewrites too much is ignored.
 - **On-screen text separated from speech:** titles and editing captions (`[Warm-up game]`, `(Laughing hard)`) come out as their own subtitle at the top of the screen, translated and reviewed separately and never shortened; speech stays at the bottom, with the reading limit applied only to it.
+- **Whole-scene adapter:** after the reviewer, an agent reads the episode in large blocks, with a summary of who speaks and the tone, and makes the Portuguese sound natural: it stitches sentences split across subtitles, undoes calques ("Vou ter muita diversão" → "Vou me divertir muito", the "I'll have a lot of fun" pattern), fixes gerunds and participles and gender agreement. It returns only what changed (a 15-minute video ≈ 4 requests), and code-side guards discard any change that drops a glossary name or blows the length limit.
 - **Economy review:** a non-AI triage accepts lines where both translations already agree, and the reviewer only writes text when something changes — less time on the local model and less quota on the APIs.
 - **Review room:** video and subtitles side by side with the line list, reading warnings and version comparison; it detects the downloaded video and new translations by itself.
 - **Professional subtitle standard:** at most 2 lines × 42 characters and 17 characters per second; anything over the limit goes back to a shortening agent.
 
 ## Reviewer comparison
 
-The reviewer is the step that weighs most on quality and the only one that depends on an external API. The [`comparar_revisores.py`](comparar_revisores.py) script runs **Mistral, Groq, Gemini and a local model (Ollama)** on exactly the same inputs and the same prompt, and measures time, tokens, cost and quality (automatic metrics + blind human evaluation).
+The reviewer is the step that weighs most on quality and the only one that depends on an external API. The [`comparar_revisores.py`](comparar_revisores.py) script runs **Groq, Gemini and a local model (Ollama)** on exactly the same inputs and the same prompt, and measures time, tokens, cost and quality (automatic metrics + blind human evaluation).
 
-Each provider uses its own API features on equal footing: structured output with an API-validated schema (native on Gemini and Ollama, strict `json_schema` on Mistral and Groq, with automatic fallback if a model doesn't support it) and low reasoning effort where the model has it (gpt-oss on Groq, Gemini 3.x).
+Each provider uses its own API features on equal footing: structured output with an API-validated schema (native on Gemini and Ollama, strict `json_schema` on Groq, with automatic fallback if a model doesn't support it) and low reasoning effort where the model has it (gpt-oss on Groq, Gemini 3.x).
 
 <!-- RESULTS:START -->
 _Results in progress — the table is generated automatically by `python comparar_revisores.py --nome <episode> --avaliar --readme`._
@@ -103,13 +105,13 @@ Copy `.env.exemplo` to `.env` and fill in the keys you'll use (all have a free t
 
 | Variable | Where to create it |
 |---|---|
-| `MISTRAL_API_KEY` | https://console.mistral.ai/api-keys |
 | `GROQ_API_KEY` | https://console.groq.com/keys |
 | `GEMINI_API_KEY` | https://aistudio.google.com/apikey |
+| `OPENROUTER_API_KEY` | https://openrouter.ai/keys (adapter fallback) |
 
 ```powershell
 python traduzir.py --checar              # checks pipeline models, keys and ffmpeg
-python comparar_revisores.py --checar    # checks the four reviewers in the comparison
+python comparar_revisores.py --checar    # checks the reviewers in the comparison
 ```
 
 ## Usage
@@ -129,13 +131,15 @@ python transcrever.py --video entrada\ep01.mkv --idioma ko
 python traduzir.py --ko saida\ep01.ko.srt --en entrada\ep01.en.srt --video entrada\ep01.mkv --modo soft
 ```
 
-**Output** (`saida/`): `ep01.pt-BR.srt`, `ep01.relatorio.md` (flags, shortened lines, anything still over the limit) and the subtitled video.
+**Output** (`saida/`): `ep01.pt-BR.srt`, `ep01.revisada.pt-BR.srt` (the same subtitle before the adapter, for comparison), `ep01.relatorio.md` (flags, shortened lines, anything still over the limit) and the subtitled video.
 
 | Option | Effect |
 |---|---|
 | `--modo soft` | subtitle as a track in the MKV (instant, lossless) |
 | `--modo hard` | subtitle burned into the image (MP4, NVENC encoder with CPU fallback) |
-| `--refazer a\|b\|revisao\|tudo` | discards the saved progress of a step |
+| `--refazer a\|b\|revisao\|adaptacao\|tudo` | discards the saved progress of a step |
+| `--contexto "..."` | tells the adapter what the video is and who speaks (e.g. `"Jisoo's gaming live; the speaker is a woman"`) |
+| `--sem-adaptador` | skips the naturalization step |
 | `--glossario file.yaml` | series-specific glossary |
 
 **Check it on the video:** `python revisar.py` opens the review room in the browser, already loaded with the most recent episode's video and translation, speech at the bottom and on-screen text at the top, and it reloads by itself when a new translation is ready (details in the [step by step](docs/en/STEP_BY_STEP.md#6-check-it-on-the-video)).
@@ -157,6 +161,7 @@ Summary below; the full reasoning is in [`docs/en/DECISIONS.md`](docs/en/DECISIO
 | API-validated schema on every provider | Without it, models sometimes return malformed JSON and the request is repeated, wasting time and quota. Where the API refuses, the client falls back to a simpler format on its own. |
 | Same "low" reasoning for everyone | Reasoning models bill their thinking as output; leaving one at default and another at minimum would skew the cost and time comparison. |
 | On-screen text and speech as separate layers | The official subtitles put both on the same line, but Whisper only hears speech. Mixed, the reviewer lost the on-screen text when picking the Korean-based translation and the shortener cut it to fit the limit (34 of 95 disappeared in the first run). Separated, each layer follows its own flow, and on-screen text goes to the top with `{\an8}`, the streaming-service convention. |
+| Adapter separate from the reviewer, with the whole scene | The reviewer gets the meaning right line by line, but the subtitles came out literal: split sentences with no continuity, English calques, *to be* word for word. Naturalizing needs long context, so it became its own step on Gemini (blocks of ~120 lines + an episode summary, about 4 requests per video) that returns only what changed and goes through code-side guards. |
 | Economy review (triage + minimal output) | On a local model, generated text is what costs time: the reviewer rewrote the whole subtitle even when it just picked A or B (~50 tokens per line; almost 1 h for a 15-minute video with `qwen3:8b`). Now it returns only the choice, and lines where A and B already agree never reach the model. The triage is deterministic, so it's the same for every reviewer. |
 | 4096 context on Ollama | With 4 GB of VRAM, the context (KV cache) competes with the model for space; a smaller context leaves more layers on the GPU. The comparison records how much of the model stayed on the card. |
 | Blind human evaluation | Automatic metrics don't measure naturalness; scoring without knowing which model produced each version avoids bias. |
@@ -167,6 +172,7 @@ Summary below; the full reasoning is in [`docs/en/DECISIONS.md`](docs/en/DECISIO
 traduzir.py              translation pipeline (alignment → translators → reviewer → checks → video)
 transcrever.py           subtitles from audio (Whisper)
 comparar_revisores.py    reviewer benchmark: cost, time, quality, blind evaluation
+adaptar.py               runs only the adapter on an existing review
 revisar.py               local review room: video + subtitles in the browser, reloads by itself
 revisao/index.html       the review room page
 config.yaml              models, limits, providers and prices
@@ -174,6 +180,7 @@ glossario.yaml           adaptation rules (honorifics, tone, terms)
 nucleo/
   alinhar.py             matches KO/EN lines by time (subtitle or word)
   agentes.py             prompts and batched execution with resume
+  adaptador.py           scene-level naturalization: summary, blocks, safety guards
   llm.py                 Ollama, Gemini and OpenAI-compatible clients; pacing, usage and fallback
   qa.py                  line breaking, reading speed, overlaps
   tela.py                splits on-screen text from speech; on-screen translator and reviewer

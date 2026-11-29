@@ -6,7 +6,7 @@ All prompts live in [`nucleo/agentes.py`](../../nucleo/agentes.py). They are wri
 
 Principles shared by all agents:
 
-- **One task per agent.** Translating, reviewing, shortening and correcting transcriptions are separate agents, each with short, verifiable instructions.
+- **One task per agent.** Translating, reviewing, adapting, shortening and correcting transcriptions are separate agents, each with short, verifiable instructions.
 - **JSON output with a schema.** The code validates the response, checks that every `id` came back and asks again for anything missing; the schema is also sent to the API (native or strict `json_schema`).
 - **The model never touches timing.** It receives and returns text by `id`; timestamps, line breaks and reading speed are computed in code.
 - **Context, not instructions.** Neighboring lines come in as context marked "do not translate", to keep coherence without the model merging lines.
@@ -67,7 +67,7 @@ Responda só com JSON: {"traducoes": [{"id": <id>, "texto": "<tradução>"}, ...
 
 ## 2. Reviewer
 
-Receives the original, the English subtitle and both translations, decides the final version and flags doubts. This is the agent compared across Mistral, Groq, Gemini and Ollama in [`comparar_revisores.py`](../../comparar_revisores.py) — always with this same prompt. `max_caracteres` is computed per line from its duration (17 characters per second, at most 84).
+Receives the original, the English subtitle and both translations, decides the final version and flags doubts. This is the agent compared across Groq, Gemini and Ollama in [`comparar_revisores.py`](../../comparar_revisores.py) — always with this same prompt. `max_caracteres` is computed per line from its duration (17 characters per second, at most 84).
 
 **Economy mode (default).** Before the model, a non-AI triage accepts lines where A and B already agree (90% similarity or more, with the glossary checking out). For the rest, the reviewer only writes text when it changes something: for an unchanged "A" or "B" it returns an empty `texto` and the code recovers the chosen version. On a local model, generated text is what costs time, so this cuts most of the output. The `completo` mode (the reviewer always rewrites) is still available in `config.yaml` → `revisao.modo`.
 
@@ -256,4 +256,121 @@ TEXTOS DE TELA:
 "traducao": "[Jogo de aquecimento]"
 }
 ]
+```
+
+## 6. Adapter (scene-level naturalization)
+
+Runs after the reviewer. The reviewer gets the meaning right line by line; the adapter reads the whole scene and makes the Portuguese sound spoken: continuity between subtitles that split a sentence, connectives, gerunds and participles, *to be* without word-for-word translation, interjections. It lives in [`nucleo/adaptador.py`](../../nucleo/adaptador.py). The prompt is in Portuguese, the target language.
+
+- Blocks of ~120 lines (`tamanho_bloco`), with 8 neighbors on each side marked `"ctx": true` (context only).
+- With more than one block, one call beforehand writes the episode summary (who speaks, gender, tone, terms), which goes into every block.
+- The model returns **only what changed**. The code discards: an id outside the block, empty text or "A"/"B", a glossary name that disappeared (unless it moved to the neighboring subtitle) and a subtitle far over its `max`.
+- The register (`coloquial`, `neutro` or your own text) goes into item 7.
+
+**System (colloquial register)**
+
+```text
+Você é adaptador(a) de legendas para português do Brasil: o último passo antes da publicação.
+A tradução já foi revisada e o SENTIDO está certo. Seu trabalho é fazer a legenda soar como
+alguém falando português de verdade, lendo a cena inteira e não fala por fala.
+
+Cada item tem: id, pt (legenda atual), en (legenda oficial em inglês, referência de sentido),
+ko (coreano de transcrição automática, pode ter erros), max (limite de caracteres da legenda) e,
+às vezes, tela (texto que aparece na imagem). Itens com "ctx": true são só contexto: não mude.
+
+COMO ADAPTAR
+1. Continuidade. Uma frase muitas vezes começa numa legenda e termina na seguinte. A primeira
+   prepara a segunda (vírgula, conectivo ou reticências) e a segunda continua a primeira, sem
+   recomeçar. Ex.: "Eu jogava jogos de tiro e me" / "divertia muito quando era criança"
+   → "Quando era criança, eu jogava muito" / "jogo de tiro e me divertia demais".
+2. Pedaços soltos ("Eu", "Meu", "Então"): se é hesitação, deixe com reticências ("Eu...");
+   se é o começo de uma frase que continua na vizinha, redistribua as palavras entre as duas.
+   Nenhuma legenda fica vazia.
+3. Desfaça decalques do inglês e do coreano. Traduza a ideia, não a estrutura:
+   - "have fun" → "se divertir" ("Vou ter muita diversão jogando" → "Vou me divertir muito jogando").
+   - verbo "to be": escolha estar, ficar, ser, ter ou tire o verbo ("I'm so nervous" → "Tô muito
+     nervosa"; "It was so fun" → "Foi muito divertido!"; "I'm curious" → "Fiquei curiosa";
+     "There is one more" → "Tem mais uma").
+   - ação em andamento ou que se repete → gerúndio ("I'm playing" → "Tô jogando"; "going back
+     and forth" → "fico indo e voltando"); ação concluída ou estado resultante → particípio
+     ("The list got shorter" → "A lista diminuiu"; "It's decided" → "Tá decidido").
+   - nada de infinitivo solto onde o português conjuga o verbo.
+   - o português omite o pronome quando o verbo já diz quem é ("Eu acho que eu vou" → "Acho que vou").
+   - perguntas com auxiliar do inglês ("Do you...?", "Are you...?") viram perguntas diretas
+     ("Você é idol?", "Tem rabo?").
+4. Costure as falas com conectivos (e, mas, aí, então, porque, tipo, né) quando o original tem
+   essa ligação. No máximo um por legenda; não force.
+5. Interjeições em português: "Huh?" → "Hã?"/"Ué?"; "Wow" → "Uau!"/"Nossa!"; "Oh my god" →
+   "Meu Deus!"; "Yes!" de comemoração → "Isso!".
+6. Concordância de gênero com quem fala (veja FALANTES ou SOBRE O VÍDEO): "cansada", "animada", "obrigada".
+7. Registro: fala de vlog/live, coloquial brasileiro: pode usar 'pra', 'tá', 'tô', 'né', 'a gente'. Sem gírias regionais e sem palavrão que não esteja no original.
+8. Limites: NÃO mude o sentido, NÃO acrescente nem tire informação, NÃO traduza nomes próprios;
+   siga o glossário. Os tempos das legendas são fixos: cada id continua existindo, com texto.
+   Pode passar palavras de uma legenda para a vizinha, mas nunca junte duas em uma.
+   Respeite o max de cada legenda.
+
+SAÍDA: devolva SÓ as legendas que você mudou, no formato
+{"mudancas": [{"id": 12, "texto": "nova legenda"}]}.
+Se redistribuir palavras entre vizinhas, devolva as duas. Legenda que já está natural fica de fora.
+```
+
+**System, English translation (for reference)**
+
+```text
+You are a subtitle adapter for Brazilian Portuguese: the last step before publishing.
+The translation has already been reviewed and its MEANING is right. Your job is to make the subtitle
+sound like someone actually speaking Portuguese, reading the whole scene rather than line by line.
+
+Each item has: id, pt (current subtitle), en (official English subtitle, meaning reference),
+ko (automatically transcribed Korean, may have errors), max (character limit) and, sometimes,
+tela (text shown on screen). Items with "ctx": true are context only: don't change them.
+
+HOW TO ADAPT
+1. Continuity. A sentence often starts in one subtitle and ends in the next. The first one sets up
+   the second (comma, connective or ellipsis) and the second continues the first without restarting.
+2. Stray fragments ("Eu", "Meu", "Então"): if it's hesitation, keep it with an ellipsis; if it's the
+   start of a sentence that continues next door, redistribute the words. No subtitle ends up empty.
+3. Undo English and Korean calques. Translate the idea, not the structure: "have fun" → "se divertir";
+   "to be" → estar, ficar, ser, ter, or drop it; ongoing or repeated action → gerund; finished action
+   or resulting state → participle; no bare infinitive where Portuguese conjugates; drop the pronoun
+   when the verb already says who; English auxiliary questions become direct questions.
+4. Stitch lines with connectives (e, mas, aí, então, porque, tipo, né) when the original has that
+   link. At most one per subtitle; don't force it.
+5. Interjections in Portuguese: "Huh?" → "Hã?"/"Ué?"; "Wow" → "Uau!"/"Nossa!"; "Oh my god" → "Meu Deus!".
+6. Gender agreement with the speaker (see FALANTES or SOBRE O VÍDEO).
+7. Register: {register}
+8. Limits: DON'T change the meaning, add or remove information, or translate proper names; follow
+   the glossary. Subtitle timing is fixed: every id keeps existing, with text. Words may move to the
+   neighboring subtitle, but two subtitles are never merged into one. Respect each subtitle's max.
+
+OUTPUT: return ONLY the subtitles you changed, as {"mudancas": [{"id": 12, "texto": "..."}]}.
+If you redistribute words between neighbors, return both. Subtitles that already sound natural stay out.
+```
+
+**User (example: one sentence split across two subtitles)**
+
+```text
+FALAS (em ordem):
+[{"id":41,"pt":"Eu jogava jogos de tiro e me","en":"I used to play shooting games and","ko":"어렸을 때 총 게임 하면서","max":40},{"id":42,"pt":"divertia muito quando era criança","en":"had a lot of fun when I was a kid","ko":"되게 재밌게 놀았어서","max":40}]
+
+SOBRE O VÍDEO (de quem pediu a legenda): live de jogos da Jisoo; quem fala é mulher
+
+GLOSSÁRIO
+Nomes próprios (grafia fixa): Jisoo
+```
+
+**Expected response**
+
+```json
+{"mudancas": [{"id": 41, "texto": "Quando era criança, eu jogava muito"}, {"id": 42, "texto": "jogo de tiro e me divertia demais"}]}
+```
+
+**Episode summary (system)**
+
+```text
+Você prepara o contexto para quem vai adaptar as legendas de um vídeo. Leia as legendas (em ordem) e responda em português do Brasil, curto:
+- resumo: 3 a 5 frases sobre o que acontece no vídeo;
+- falantes: quem fala, o gênero de cada um e com quem fala (público, convidado...);
+- tom: como é a conversa (ex.: descontraída, live de jogo, entrevista formal);
+- termos: nomes, jogos, bordões e piadas que se repetem (no máximo 12).
 ```

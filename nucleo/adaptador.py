@@ -22,6 +22,7 @@ import math
 import re
 
 from .agentes import bloco_glossario, limite_caracteres
+from .llm import ErroModelo
 
 # Muda sempre que o prompt ou as travas mudarem: refaz os blocos salvos com a versão antiga.
 VERSAO_ADAPTADOR = 1
@@ -260,7 +261,10 @@ def adaptar(cliente, falas, estado, salvar, qa_cfg, glossario, cfg=None, context
 
     ctx = None
     if len(blocos) > 1 and cfg.get("resumo", True):
-        ctx = preparar_contexto(cliente, com_fala, base, estado, salvar, contexto_extra)
+        try:
+            ctx = preparar_contexto(cliente, com_fala, base, estado, salvar, contexto_extra)
+        except ErroModelo as e:     # o resumo ajuda, mas não é indispensável
+            print(f"    Resumo do episódio indisponível ({str(e)[:120]}); seguindo sem ele.")
     cab_contexto = _bloco_contexto(ctx, contexto_extra)
 
     feitos = estado.setdefault("adaptacao_blocos", {})

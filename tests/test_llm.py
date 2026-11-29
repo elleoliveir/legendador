@@ -170,3 +170,24 @@ def test_gemini_tem_timeout_e_sem_retentativas_internas(monkeypatch):
     L.Gemini("gemini-3.8-flash", timeout_s=60)
     op = capturado["http_options"]
     assert op.timeout == 60_000 and op.retry_options.attempts == 1
+
+
+def test_gemini_504_tenta_de_novo_troca_de_modelo_e_cai_para_a_reserva(relogio, monkeypatch):
+    genai = pytest.importorskip("google.genai")
+    monkeypatch.setenv("GEMINI_API_KEY", "teste")
+    modelos = []
+
+    class Modelos:
+        def generate_content(self, model, **kw):
+            modelos.append(model)
+            raise RuntimeError("504 DEADLINE_EXCEEDED. Deadline expired before operation could complete.")
+
+    class Cli:
+        models = Modelos()
+
+    monkeypatch.setattr(genai, "Client", lambda **kw: Cli())
+    g = L.Gemini("gemini-3.8-flash", reservas=["gemini-3.7-flash"], pausa_entre_chamadas=0)
+    with pytest.raises(L.ErroModelo, match="instável"):
+        g.gerar_json("s", "u", {"type": "object"})
+    assert "gemini-3.7-flash" in modelos            # trocou de modelo antes de desistir
+    assert len(modelos) < 15                        # e não fica tentando para sempre

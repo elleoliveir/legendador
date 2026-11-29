@@ -229,6 +229,7 @@ class Gemini(ClienteBase):
         from google.genai import types
         self._dormir(self.pausa - (time.time() - self._ultima))
         tentativas = 0
+        trocas_por_instabilidade = 0   # sem limite, dois modelos sobrecarregados viravam pingue-pongue
         while True:
             try:
                 resp = self.cliente.models.generate_content(
@@ -255,14 +256,21 @@ class Gemini(ClienteBase):
                 tentativas += 1
                 self.uso["falhas"] += 1
                 diaria = "per day" in msg.lower() or "PerDay" in msg
-                ocupado = "503" in msg or "UNAVAILABLE" in msg
+                # erros passageiros do servidor: sobrecarga (503), prazo estourado (504), erro
+                # interno (500/502) ou a conexão que caiu / passou do timeout
+                ocupado = any(x in msg for x in ("503", "UNAVAILABLE", "504", "DEADLINE_EXCEEDED",
+                                                 "500 INTERNAL", "502", "INTERNAL"))
+                ocupado = ocupado or "timed out" in msg.lower() or "timeout" in type(e).__name__.lower()
                 limite = "429" in msg or "RESOURCE_EXHAUSTED" in msg
                 if self.raciocinio and "400" in msg and "think" in msg.lower():
                     print(f"    {self.modelo} não aceita ajuste de raciocínio; usando o padrão.")
                     self.raciocinio = None
                     continue
-                if diaria or (ocupado and tentativas >= 3):
+                pode_trocar = diaria or trocas_por_instabilidade < len(self.fila)
+                if (diaria or (ocupado and tentativas >= 2)) and pode_trocar:
                     if self.fila:
+                        if not diaria:
+                            trocas_por_instabilidade += 1
                         motivo = "cota diária esgotada" if diaria else "sobrecarregado"
                         antigo, self.modelo = self.modelo, self.fila.pop(0)
                         if not diaria:
@@ -274,9 +282,12 @@ class Gemini(ClienteBase):
                         raise ErroModelo(
                             "Cota diária do Gemini esgotada em todos os modelos do config. O progresso "
                             "está salvo: rode o mesmo comando amanhã que ele continua de onde parou.") from e
-                if (limite or ocupado) and tentativas <= 6:
-                    self._dormir(min(120, 10 * 2 ** (tentativas - 1)), "Gemini ocupado/limite por minuto")
+                if (limite or ocupado) and tentativas <= 4:
+                    motivo = "Gemini sobrecarregado/lento" if ocupado else "Gemini no limite por minuto"
+                    self._dormir(min(120, 10 * 2 ** (tentativas - 1)), motivo)
                     continue
+                if limite or ocupado:   # vira ErroModelo para a reserva (ComReserva) assumir
+                    raise ErroModelo(f"Gemini instável depois de {tentativas} tentativas: {msg[:160]}") from e
                 raise
 
 

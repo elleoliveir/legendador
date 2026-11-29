@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 from nucleo import adaptador, agentes, qa, saida
-from nucleo.llm import criar_cliente
+from nucleo.llm import ErroModelo, criar_cliente
 from nucleo.util import carregar_env
 from traduzir import ler_yaml
 
@@ -75,8 +75,12 @@ def main():
     print(f"\n== {args.nome}: {args.de} + adaptador ==")
     t0 = time.time()
     cliente = criar_cliente(acfg)
-    res = adaptador.adaptar(cliente, falas, estado, salvar, qa_cfg, glossario, acfg,
-                            contexto_extra=args.contexto or acfg.get("contexto", ""))
+    try:
+        res = adaptador.adaptar(cliente, falas, estado, salvar, qa_cfg, glossario, acfg,
+                                contexto_extra=args.contexto or acfg.get("contexto", ""))
+    except ErroModelo as e:
+        sys.exit(f"\n  Adaptador parou: {e}\n  O progresso está salvo; rode o mesmo comando de novo "
+                 "que ele continua do bloco onde parou.")
     t_adapt = time.time() - t0
 
     textos = {fid: r["texto"] for fid, r in estado["revisao"].items()}

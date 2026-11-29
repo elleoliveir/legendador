@@ -69,5 +69,8 @@ O adaptador também usou o contexto do episódio para trocar "jogo de tiro" por 
 6. **OCR / visão computacional para o texto de tela:** achar onde está a legenda coreana da edição na imagem, ler o que diz, borrar ou cobrir e escrever a tradução no mesmo lugar (pode passar um pouco do tamanho), sem bater na legenda de fala.
 7. **Posicionar cada texto de tela no lugar exato** a que pertence, incluindo o que hoje nem é traduzido (por exemplo, os balões de fala do Akinator).
 8. **Comparação só entre modelos locais** (`qwen3:4b` como revisor).
+9. **Vídeos sem arquivo de legenda:**
+   - com a legenda em inglês gravada na imagem: ler o inglês por OCR, com os tempos de quando ele aparece e some, e usar como a fonte B (mesma base do item 6);
+   - sem legenda nenhuma: hoje já funciona só com o Whisper (`transcrever.py --traduzir`), mas com uma fonte só, sem a dupla checagem. Avaliar uma segunda fonte (por exemplo, a transcrição traduzida direto pelo Whisper ou por outro modelo) e testar num vídeo real.
 
 **Meta de qualidade:** chegar ao nível das fansubs que adaptam fala e texto de tela, como a checkmatesubs (BLACKPINK).

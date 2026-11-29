@@ -69,5 +69,8 @@ The adapter also used the episode context to change "jogo de tiro" (shooting gam
 6. **OCR / computer vision for on-screen text:** find where the editors' Korean caption is in the frame, read it, blur or cover it and write the translation in the same place (it may run slightly larger), without colliding with the speech subtitle.
 7. **Place each on-screen text exactly where it belongs**, including what isn't translated today (for example, Akinator's speech bubbles).
 8. **A local-only model comparison** (`qwen3:4b` as reviewer).
+9. **Videos without a subtitle file:**
+   - with English subtitles burned into the picture: read the English via OCR, with the times it appears and disappears, and use it as source B (same groundwork as item 6);
+   - with no subtitles at all: this already works with Whisper alone (`transcrever.py --traduzir`), but with a single source and no double check. Evaluate a second source (for example, the transcript translated directly by Whisper or by another model) and test on a real video.
 
 **Quality goal:** reach the level of fansubs that adapt both speech and on-screen text, such as checkmatesubs (BLACKPINK).

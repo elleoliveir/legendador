@@ -25,7 +25,7 @@ from .agentes import bloco_glossario, limite_caracteres
 from .llm import ErroModelo
 
 # Muda sempre que o prompt ou as travas mudarem: refaz os blocos salvos com a versão antiga.
-VERSAO_ADAPTADOR = 1
+VERSAO_ADAPTADOR = 2
 
 SCHEMA_ADAPTACAO = {
     "type": "object",
@@ -94,13 +94,14 @@ COMO ADAPTAR
 4. Costure as falas com conectivos (e, mas, aí, então, porque, tipo, né) quando o original tem
    essa ligação. No máximo um por legenda; não force.
 5. Interjeições em português: "Huh?" → "Hã?"/"Ué?"; "Wow" → "Uau!"/"Nossa!"; "Oh my god" →
-   "Meu Deus!"; "Yes!" de comemoração → "Isso!".
+   "Meu Deus!"; "Yes!" de comemoração → "Isso!". Ortografia atual: "Para!" (sem acento).
 6. Concordância de gênero com quem fala (veja FALANTES ou SOBRE O VÍDEO): "cansada", "animada", "obrigada".
 7. Registro: {registro}
 8. Limites: NÃO mude o sentido, NÃO acrescente nem tire informação, NÃO traduza nomes próprios;
    siga o glossário. Os tempos das legendas são fixos: cada id continua existindo, com texto.
-   Pode passar palavras de uma legenda para a vizinha, mas nunca junte duas em uma.
-   Respeite o max de cada legenda.
+   Pode passar palavras de uma legenda para a vizinha, mas nunca junte duas em uma, e não repita
+   na legenda seguinte o que a anterior já disse. Respeite o max de cada legenda: é um limite
+   de leitura, então prefira a forma natural mais curta.
 
 SAÍDA: devolva SÓ as legendas que você mudou, no formato
 {{"mudancas": [{{"id": 12, "texto": "nova legenda"}}]}}.
@@ -156,7 +157,7 @@ def _nomes_no_texto(texto, nomes):
     return {nm for nm in nomes if nm and nm.lower() in t}
 
 
-def _registro(cfg):
+def registro(cfg):
     reg = cfg.get("registro", "coloquial")
     return REGISTROS.get(reg, reg)       # aceita um texto livre no lugar das opções
 
@@ -257,7 +258,7 @@ def adaptar(cliente, falas, estado, salvar, qa_cfg, glossario, cfg=None, context
     nomes = list((glossario or {}).get("nomes") or [])
     blocos = dividir_em_blocos(len(com_fala), cfg.get("tamanho_bloco", 120))
     sobra = int(cfg.get("sobreposicao", 8))
-    sistema = SISTEMA_ADAPTADOR.format(registro=_registro(cfg))
+    sistema = SISTEMA_ADAPTADOR.format(registro=registro(cfg))
 
     ctx = None
     if len(blocos) > 1 and cfg.get("resumo", True):

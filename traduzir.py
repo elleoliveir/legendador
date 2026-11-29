@@ -313,7 +313,8 @@ def main():
         print(f"6. {len(longas)} falas fora do padrão; pedindo versões mais curtas...")
         cli = cliente_rev or criar_cliente(cfg["tradutor_ko"] if args.ko else cfg["tradutor_en"])
         agentes.encurtar(cli, longas, estado, salvar, qa_cfg, glossario,
-                         tamanho_lote=rcfg.get("tamanho_lote_encurtar", 25))
+                         tamanho_lote=rcfg.get("tamanho_lote_encurtar", 25),
+                         registro=adaptador.registro(acfg) if adaptou else None)
         textos = {fid: r["texto"] for fid, r in estado["revisao"].items()}
     _, problemas = qa.checar(com_fala, textos, qa_cfg)
     tempos["checagem"] = time.time() - t

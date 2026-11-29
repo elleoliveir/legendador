@@ -91,7 +91,8 @@ def main():
         longas = [f for f in com_fala if str(f["id"]) in problemas]
         print(f"  {len(longas)} legendas fora do padrão; encurtando...")
         agentes.encurtar(cliente, longas, estado, salvar, qa_cfg, glossario,
-                         tamanho_lote=acfg.get("tamanho_lote_encurtar", 60))
+                         tamanho_lote=acfg.get("tamanho_lote_encurtar", 60),
+                         registro=adaptador.registro(acfg))
         textos = {fid: r["texto"] for fid, r in estado["revisao"].items()}
         _, problemas = qa.checar(com_fala, textos, qa_cfg)
 

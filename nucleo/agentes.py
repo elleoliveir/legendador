@@ -386,8 +386,11 @@ def revisao_sem_revisor(falas, estado):
 
 # ----------------------------------------------------------------- encurtador
 
-def encurtar(cliente, falas_longas, estado, salvar, qa_cfg, glossario, tamanho_lote=25):
-    """Pede ao modelo versões mais curtas das falas que estouraram o limite."""
+def encurtar(cliente, falas_longas, estado, salvar, qa_cfg, glossario, tamanho_lote=25, registro=None):
+    """Pede ao modelo versões mais curtas das falas que estouraram o limite.
+
+    registro: depois do adaptador, o tom combinado (ex.: coloquial). Sem ele, encurtar puxava
+    para formas formais e curtas ("jogará", "Porei", "pois") e desfazia a naturalização."""
     if not falas_longas:
         return {}
     rev = estado["revisao"]
@@ -396,6 +399,11 @@ def encurtar(cliente, falas_longas, estado, salvar, qa_cfg, glossario, tamanho_l
         "corte o que for redundante, use sinônimos menores. Cada fala tem um limite "
         "(max_caracteres) que NÃO pode ser ultrapassado. Devolva uma para cada id."
     )
+    if registro:
+        sistema += (
+            f"\nRegistro da legenda: {registro} Mantenha esse registro ao encurtar: nada de futuro "
+            "sintético ('jogará', 'porei'), mesóclise ou 'pois' no lugar de 'porque'; corte palavras "
+            "em vez de trocar por formas formais ('vou pôr' continua 'vou pôr').")
 
     def func_lote(lote):
         itens = [{"id": f["id"], "original": f["ko"] or f["en"],

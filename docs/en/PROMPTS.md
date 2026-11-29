@@ -301,13 +301,14 @@ COMO ADAPTAR
 4. Costure as falas com conectivos (e, mas, aí, então, porque, tipo, né) quando o original tem
    essa ligação. No máximo um por legenda; não force.
 5. Interjeições em português: "Huh?" → "Hã?"/"Ué?"; "Wow" → "Uau!"/"Nossa!"; "Oh my god" →
-   "Meu Deus!"; "Yes!" de comemoração → "Isso!".
+   "Meu Deus!"; "Yes!" de comemoração → "Isso!". Ortografia atual: "Para!" (sem acento).
 6. Concordância de gênero com quem fala (veja FALANTES ou SOBRE O VÍDEO): "cansada", "animada", "obrigada".
 7. Registro: fala de vlog/live, coloquial brasileiro: pode usar 'pra', 'tá', 'tô', 'né', 'a gente'. Sem gírias regionais e sem palavrão que não esteja no original.
 8. Limites: NÃO mude o sentido, NÃO acrescente nem tire informação, NÃO traduza nomes próprios;
    siga o glossário. Os tempos das legendas são fixos: cada id continua existindo, com texto.
-   Pode passar palavras de uma legenda para a vizinha, mas nunca junte duas em uma.
-   Respeite o max de cada legenda.
+   Pode passar palavras de uma legenda para a vizinha, mas nunca junte duas em uma, e não repita
+   na legenda seguinte o que a anterior já disse. Respeite o max de cada legenda: é um limite
+   de leitura, então prefira a forma natural mais curta.
 
 SAÍDA: devolva SÓ as legendas que você mudou, no formato
 {"mudancas": [{"id": 12, "texto": "nova legenda"}]}.
@@ -337,11 +338,14 @@ HOW TO ADAPT
 4. Stitch lines with connectives (e, mas, aí, então, porque, tipo, né) when the original has that
    link. At most one per subtitle; don't force it.
 5. Interjections in Portuguese: "Huh?" → "Hã?"/"Ué?"; "Wow" → "Uau!"/"Nossa!"; "Oh my god" → "Meu Deus!".
+   Current spelling: "Para!" (no accent).
 6. Gender agreement with the speaker (see FALANTES or SOBRE O VÍDEO).
 7. Register: {register}
 8. Limits: DON'T change the meaning, add or remove information, or translate proper names; follow
    the glossary. Subtitle timing is fixed: every id keeps existing, with text. Words may move to the
-   neighboring subtitle, but two subtitles are never merged into one. Respect each subtitle's max.
+   neighboring subtitle, but two subtitles are never merged into one, and the next subtitle doesn't
+   repeat what the previous one already said. Respect each subtitle's max: it's a reading limit,
+   so prefer the shortest natural wording.
 
 OUTPUT: return ONLY the subtitles you changed, as {"mudancas": [{"id": 12, "texto": "..."}]}.
 If you redistribute words between neighbors, return both. Subtitles that already sound natural stay out.

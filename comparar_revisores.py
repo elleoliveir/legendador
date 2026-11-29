@@ -474,36 +474,49 @@ def main():
     if not base.get("traducao_ko") and not base.get("traducao_en"):
         sys.exit("O estado.json ainda não tem as traduções A/B. Rode o traduzir.py primeiro.")
 
+    assinatura = _assinatura_entradas(falas, base, cfg.get("revisao"))
+
+    def medicao_atual(prov):
+        """Métricas salvas do provedor, só se foram medidas com as entradas de agora."""
+        arq_m = pasta / prov / "metricas.json"
+        if not arq_m.exists():
+            return None
+        m = json.loads(arq_m.read_text(encoding="utf-8"))
+        if m.get("assinatura_entradas") != assinatura:
+            print(f"  {prov}: a medição salva é de entradas antigas; fica fora da tabela até rodar de novo.")
+            return None
+        return m
+
     metricas = []
     for p in provs:
         if p not in provs_cfg:
             print(f"  {p}: não está em comparacao.provedores no config; pulando.")
             continue
-        arq_m = pasta / p / "metricas.json"
         if args.avaliar:
-            if arq_m.exists():
-                metricas.append(json.loads(arq_m.read_text(encoding="utf-8")))
+            if (m := medicao_atual(p)):
+                metricas.append(m)
             continue
         refazer = args.refazer is not None and (not args.refazer or p in args.refazer)
         try:
             metricas.append(rodar_revisor(p, provs_cfg[p], falas, base, glossario, qa_cfg, pasta, refazer,
                                           cfg.get("revisao")))
         except Exception as e:  # um provedor fora do ar não derruba a comparação dos outros
-            print(f"  {p}: falhou ({e.__class__.__name__}: {str(e)[:200]}). O progresso fica salvo; "
+            print(f"  {p}: falhou ({e.__class__.__name__}: {str(e)[:300]}). O progresso fica salvo; "
                   "rode de novo depois para continuar.")
-            if arq_m.exists():
-                metricas.append(json.loads(arq_m.read_text(encoding="utf-8")))
 
     # junta medições anteriores dos provedores que não rodaram agora (ex.: Gemini medido em outro dia)
     medidos = {m["provedor"] for m in metricas}
     for p in provs_cfg:
-        arq_m = pasta / p / "metricas.json"
-        if p not in medidos and arq_m.exists():
-            metricas.append(json.loads(arq_m.read_text(encoding="utf-8")))
+        if p not in medidos and (m := medicao_atual(p)):
+            metricas.append(m)
     ordem = list(provs_cfg)
     metricas.sort(key=lambda m: ordem.index(m["provedor"]) if m["provedor"] in ordem else 99)
 
-    if not args.avaliar and len(metricas) >= 2:
+    faltando = [p for p in provs_cfg if p not in {m["provedor"] for m in metricas}]
+    if not args.avaliar and faltando and not args.nova_amostra:
+        print(f"\nAvaliação cega: espera todos os revisores (faltam: {', '.join(faltando)}). "
+              "Use --nova-amostra para gerar só com os que já estão medidos.")
+    elif not args.avaliar and len(metricas) >= 2:
         nomes = [m["provedor"] for m in metricas]
         chave_existente = pasta / "avaliacao_cega.chave.json"
         ja_tem_notas = bool(ler_avaliacao(pasta))
@@ -518,6 +531,8 @@ def main():
             print("\nAviso: a avaliação cega já tem notas e não inclui todos os revisores. "
                   "Use --nova-amostra para gerar outra (as notas atuais serão substituídas).")
 
+    if not metricas:
+        sys.exit("\nNenhum revisor com medição completa para estas entradas ainda; nada para tabelar.")
     notas = ler_avaliacao(pasta)
     tabela = montar_tabela(metricas, notas, args.nome)
     (pasta / "comparacao.md").write_text(f"# Comparação de revisores — {args.nome}\n\n{tabela}\n",

@@ -61,7 +61,7 @@ def test_traducao_descartada_quando_a_origem_muda():
 
 
 def test_saida_poe_tela_no_topo_e_fala_embaixo(tmp_path):
-    falas = [{"id": 1, "inicio": 0, "fim": 2000}, {"id": 2, "inicio": 2500, "fim": 4000}]
+    falas = [{"id": 1, "inicio": 0, "fim": 2000, "en": "This is a game"}, {"id": 2, "inicio": 2500, "fim": 4000}]
     revisao = {"1": {"texto": "Este é um jogo que nunca vi"}}
     rev_tela = {"1": {"texto": "[Jogo de aquecimento]"}, "2": {"texto": "[Akinator]"}}
     eventos = saida.montar_eventos(falas, revisao, rev_tela, QA)

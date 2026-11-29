@@ -82,6 +82,7 @@ _Resultados em andamento — a tabela é gerada automaticamente por `python comp
 | [`PASSO_A_PASSO.md`](PASSO_A_PASSO.md) | instalação no Windows do zero, uso e os problemas reais que apareceram (com solução) |
 | [`DECISOES.md`](DECISOES.md) | cada decisão de projeto: o problema, a escolha e o que foi descartado |
 | [`PROMPTS.md`](PROMPTS.md) | o texto exato que cada agente recebe, capturado do código |
+| [`docs/PROGRESSO.md`](docs/PROGRESSO.md) | diário de testes: resultados até agora, problemas encontrados, soluções e próximos passos |
 
 ## Instalação
 
@@ -203,6 +204,7 @@ Os testes usam um modelo simulado e legendas sintéticas: rodam em segundos, sem
 - Trechos de música (aberturas, K-pop) e falas sobrepostas ainda pedem revisão manual.
 - O coreano do Whisper tem erros de reconhecimento em interjeições curtas; por isso ele é uma das fontes, não a única.
 - As camadas gratuitas mudam com frequência; os limites no `config.yaml` refletem novembro de 2026.
+- Texto que aparece só na imagem (sem estar na legenda oficial) ainda não é lido, e a legenda em português pode cair em cima da legenda coreana da edição. OCR e posicionamento estão nos [próximos passos](docs/PROGRESSO.md#próximos-passos).
 
 ## Uso responsável
 

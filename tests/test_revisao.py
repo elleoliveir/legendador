@@ -102,3 +102,18 @@ def test_letra_no_lugar_do_texto_vira_escolha():
 def test_schema_economico_deixa_texto_opcional():
     item = agentes.SCHEMA_REVISAO_ECONOMICO["properties"]["revisoes"]["items"]
     assert "texto" not in item["required"] and "nota" not in item["required"]
+
+
+def test_traducao_antiga_de_linha_que_virou_so_tela_e_descartada():
+    from nucleo import agentes, saida
+    # cache da época antes da separação tela/fala: sem registro de fonte
+    estado = {"traducao_en": {"1": "[FELIZ]", "2": "Oi"}, "fonte_traducao_en": {"2": "Hi"}}
+    descartadas = agentes.invalidar_alteradas(estado, "traducao_en", {"2": "Hi"})
+    assert descartadas == ["1"] and estado["traducao_en"] == {"2": "Oi"}
+    # e, se ainda houver uma revisão velha nessa linha, ela não vira fala duplicada
+    falas = [{"id": 1, "inicio": 0, "fim": 1000, "ko": "", "en": "", "tela": "[HAPPY]"},
+             {"id": 2, "inicio": 1000, "fim": 2000, "ko": "", "en": "Hi", "tela": ""}]
+    ev = saida.montar_eventos(falas, {"1": {"texto": "[FELIZ]"}, "2": {"texto": "Oi"}},
+                              {"1": {"texto": "[FELIZ]"}}, {"max_linhas": 2, "max_caracteres_linha": 42,
+                                                            "max_cps": 17})
+    assert [t for _, _, t in ev] == ["{\\an8}[FELIZ]", "Oi"]

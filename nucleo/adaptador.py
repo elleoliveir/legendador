@@ -250,7 +250,7 @@ def adaptar(cliente, falas, estado, salvar, qa_cfg, glossario, cfg=None, context
     cfg = cfg or {}
     rev = estado.get("revisao", {})
     rev_tela = estado.get("revisao_tela", {})
-    com_fala = [f for f in falas if rev.get(str(f["id"]), {}).get("texto")]
+    com_fala = [f for f in falas if (f.get("ko") or f.get("en")) and rev.get(str(f["id"]), {}).get("texto")]
     if not com_fala:
         return {"mudadas": 0, "blocos": 0, "descartes": {}}
 

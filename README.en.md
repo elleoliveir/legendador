@@ -84,6 +84,7 @@ The detailed documentation is in Portuguese; English versions are in [`docs/en/`
 | [`docs/en/STEP_BY_STEP.md`](docs/en/STEP_BY_STEP.md) | Windows setup from scratch, usage, and the real problems that came up (with fixes) |
 | [`docs/en/DECISIONS.md`](docs/en/DECISIONS.md) | every design decision: the problem, the choice, and what was ruled out |
 | [`docs/en/PROMPTS.md`](docs/en/PROMPTS.md) | the exact text each agent receives (prompts are in Portuguese, with English translations) |
+| [`docs/en/PROGRESS.md`](docs/en/PROGRESS.md) | test log: results so far, problems found, solutions and next steps |
 
 ## Installation
 
@@ -207,6 +208,7 @@ Tests use a simulated model and synthetic subtitles: they run in seconds, with n
 - Music segments (openings, K-pop) and overlapping speech still need manual review.
 - Whisper's Korean has recognition errors on short interjections; that's why it is one of the sources, not the only one.
 - Free tiers change often; the limits in `config.yaml` reflect November 2026.
+- Text that appears only in the frame (not in the official subtitles) isn't read yet, and the Portuguese subtitle can land on top of the editors' Korean caption. OCR and placement are in the [next steps](docs/en/PROGRESS.md#next-steps).
 
 ## Responsible use
 

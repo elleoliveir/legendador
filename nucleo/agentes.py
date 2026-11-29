@@ -148,11 +148,19 @@ def invalidar_alteradas(estado, chave, origens):
     no cache. Devolve os ids descartados."""
     feito = estado.setdefault(chave, {})
     fonte = estado.setdefault(f"fonte_{chave}", {})
-    descartadas = [fid for fid in list(feito) if fonte.get(fid) != origens.get(fid)]
+    # "fid not in origens": a fala não tem mais texto de origem (virou só texto de tela). Sem
+    # isso, traduções antigas sem registro de fonte passavam (None == None) e o texto de tela
+    # aparecia duas vezes na legenda: no topo e embaixo, como se fosse fala.
+    descartadas = [fid for fid in list(feito) if fid not in origens or fonte.get(fid) != origens[fid]]
     for fid in descartadas:
         feito.pop(fid, None)
         fonte.pop(fid, None)
     return descartadas
+
+
+def tem_fala(f):
+    """A linha tem fala (coreano ou inglês)? Linhas só com texto de tela não entram na fala."""
+    return bool(f.get("ko") or f.get("en"))
 
 
 def _registrar_fontes(estado, chave, resultado, origens):

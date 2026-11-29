@@ -14,7 +14,10 @@ def montar_eventos(falas, revisao, revisao_tela, qa_cfg, posicao_tela="topo"):
 
     posicao_tela: "topo" (legenda própria com {\\an8}, padrão dos streamings para texto da imagem)
     ou "junto" (texto de tela na primeira linha da mesma legenda)."""
-    textos = {fid: r["texto"] for fid, r in (revisao or {}).items() if r.get("texto")}
+    com_fala = {str(f["id"]) for f in falas if f.get("ko") or f.get("en")}
+    # só linhas que têm fala: uma revisão velha numa linha que hoje é só texto de tela duplicaria
+    # o texto (topo e embaixo)
+    textos = {fid: r["texto"] for fid, r in (revisao or {}).items() if r.get("texto") and fid in com_fala}
     linhas, _ = qa.checar([f for f in falas if str(f["id"]) in textos], textos, qa_cfg)
     eventos = []
     for f in falas:

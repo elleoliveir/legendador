@@ -20,6 +20,8 @@ resultados/**/estado.json
 resultados/**/*.srt
 resultados/**/avaliacao_cega.csv
 resultados/**/avaliacao_cega.chave.json
+# registros internos (pastas que começam com _, como _base_ollama_completo)
+resultados/**/_*/
 
 # coisas do Windows/editor
 Thumbs.db

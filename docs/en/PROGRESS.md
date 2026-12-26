@@ -4,22 +4,22 @@
 
 A record of what was tested on the test episode (`cgpGGA_jyXA`, 15 min, 316 lines of speech and 189 on-screen texts), the problems that came up, how they were solved, and what comes next. The design decisions that came out of this are explained in [`DECISIONS.md`](DECISIONS.md).
 
-## Where we are (Nov 29, 2026)
+## Where we are (Dec 26, 2026)
 
 The full pipeline works end to end: Whisper transcription, word-level alignment, two local translations, reviewer, **adapter** (new), checks, shortener, and subtitles with on-screen text at the top. The review room (`revisar.py`) shows video and subtitles side by side and compares versions.
 
-### Reviewer comparison (partial)
+### Reviewer comparison (final)
 
-Same inputs, same prompt, economy mode.
+Same inputs, same prompt, economy mode, with the duplicated on-screen text fix in place (problem 9 below). The full table, with tokens and costs, is in the [README](../../README.en.md#reviewer-comparison).
 
-| Reviewer | Total time | Requests | Within spec | Flags | Glossary | On-screen text | Status |
+| Reviewer | Total time | Requests | Within spec | Flags | Glossary | On-screen text | Human score (1–5) |
 |---|---|---|---|---|---|---|---|
-| Groq `gpt-oss-120b` | 20 min 08 s (16 min 57 s waiting on the per-minute limit) | 70 | 98% | 1 | 100% | 189/189 | complete |
-| Ollama `qwen3:8b` (local, 39% on GPU) | 46 min 46 s | 37 | 94% | 6 | 50% | 189/189 | complete |
-| Gemini `3.8-flash` | — | — | — | — | — | — | daily quota exhausted; continues another day |
+| Groq `gpt-oss-120b` | 18 min 14 s (16 min 05 s waiting on limits) | 65 | 97% | 0 | 100% | 189/189 | 2.90 |
+| Gemini `3.8-flash` | 36 min 48 s (9 min 38 s waiting on limits) | 8 | 98% | 0 | 100% | 189/189 | 3.67 |
+| Ollama `qwen3:8b` (local, 41% on GPU) | 28 min 49 s | 29 | 93% | 0 | 50% | 189/189 | 3.03 |
 | Mistral | — | — | — | — | — | — | dropped (the API started requiring the Experiment plan) |
 
-> Both complete measurements include 101 lines affected by the duplicated-subtitle bug (problem 9 below), the same for every reviewer. With the fix, the inputs change and the comparison must be measured again before it goes into the README.
+> Human score: blind evaluation of 30 lines (shuffled options, without the reviewer's name), picked from those where the reviewers disagree most.
 
 ### Adapter (first test)
 
@@ -61,7 +61,7 @@ The adapter also used the episode context to change "jogo de tiro" (shooting gam
 1. **Prompts:** glossary rules (JISOO, feminine agreement, beret, idol, debut, singular "they") and stronger reviewer flag criteria.
 2. **Adapter and shortener:** shorten only when necessary and without losing meaning, using it mainly to convey the way of speaking (formal, informal, relaxed). Handle the duplication between `()`/`[]` text and speech, which often repeats what the person says.
 3. **Stray Whisper fragments:** Korean words that fall outside any English line become one-word subtitles ("Eu", "Meu"). Attach them to the neighboring line or drop them when they're only a fragment.
-4. **Finish the comparison** with the fixed inputs: Groq, Gemini and Ollama again, a check in `revisar.py`, blind evaluation and the README table.
+4. ~~**Finish the comparison** with the fixed inputs: Groq, Gemini and Ollama again, a check in `revisar.py`, blind evaluation and the README table.~~ **Done (Dec 26, 2026); still to check in `revisar.py`.**
 
 **Later**
 

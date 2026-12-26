@@ -4,22 +4,22 @@
 
 Registro do que foi testado no episódio de teste (`cgpGGA_jyXA`, 15 min, 316 falas e 189 textos de tela), dos problemas que apareceram, de como foram resolvidos e do que vem a seguir. As decisões de projeto que saíram daqui estão explicadas em [`DECISOES.md`](../DECISOES.md).
 
-## Onde estamos (29/11/2026)
+## Onde estamos (26/12/2026)
 
 O pipeline completo funciona de ponta a ponta: transcrição com Whisper, alinhamento por palavra, duas traduções locais, revisor, **adaptador** (novo), checagem, encurtador e legenda com o texto de tela no topo. A sala de revisão (`revisar.py`) mostra vídeo e legendas lado a lado e compara versões.
 
-### Comparação de revisores (parcial)
+### Comparação de revisores (final)
 
-Mesmas entradas, mesmo prompt, modo econômico.
+Mesmas entradas, mesmo prompt, modo econômico, já com a correção do texto de tela duplicado (problema 9 abaixo). A tabela completa, com tokens e custos, está no [README](../README.md#comparação-de-revisores).
 
-| Revisor | Tempo total | Requisições | Dentro do padrão | Alertas | Glossário | Texto de tela | Situação |
+| Revisor | Tempo total | Requisições | Dentro do padrão | Alertas | Glossário | Texto de tela | Nota humana (1–5) |
 |---|---|---|---|---|---|---|---|
-| Groq `gpt-oss-120b` | 20 min 08 s (16 min 57 s esperando o limite por minuto) | 70 | 98% | 1 | 100% | 189/189 | completo |
-| Ollama `qwen3:8b` (local, 39% na GPU) | 46 min 46 s | 37 | 94% | 6 | 50% | 189/189 | completo |
-| Gemini `3.8-flash` | — | — | — | — | — | — | cota diária esgotada; continua outro dia |
+| Groq `gpt-oss-120b` | 18 min 14 s (16 min 05 s esperando os limites) | 65 | 97% | 0 | 100% | 189/189 | 2,90 |
+| Gemini `3.8-flash` | 36 min 48 s (9 min 38 s esperando os limites) | 8 | 98% | 0 | 100% | 189/189 | 3,67 |
+| Ollama `qwen3:8b` (local, 41% na GPU) | 28 min 49 s | 29 | 93% | 0 | 50% | 189/189 | 3,03 |
 | Mistral | — | — | — | — | — | — | descartado (a API passou a exigir o plano Experiment) |
 
-> As duas medições completas incluem 101 linhas afetadas pelo bug da legenda duplicada (problema 9 abaixo), iguais para todos os revisores. Com a correção, as entradas mudam e a comparação precisa ser medida de novo antes de ir para o README.
+> Nota humana: avaliação cega de 30 falas (opções embaralhadas, sem o nome do revisor), escolhidas entre as que os revisores mais discordam.
 
 ### Adaptador (primeiro teste)
 
@@ -61,7 +61,7 @@ O adaptador também usou o contexto do episódio para trocar "jogo de tiro" por 
 1. **Prompts:** regras do glossário (JISOO, concordância feminina, boina, ídolo, estreia, "they" no singular) e critérios de alerta do revisor mais fortes.
 2. **Adaptador e encurtador:** encurtar só quando for necessário e sem perder o sentido, usando o encurtamento principalmente para passar o modo de fala (formal, informal, descontraído). Tratar a duplicação entre o texto de `()`/`[]` e a fala, que muitas vezes repete o que a pessoa diz.
 3. **Fragmentos soltos do Whisper:** palavras coreanas que caem fora de qualquer fala em inglês viram legendas de uma palavra ("Eu", "Meu"). Juntar à fala vizinha ou descartar quando forem só um pedaço.
-4. **Terminar a comparação** com as entradas corrigidas: Groq, Gemini e Ollama de novo, conferência no `revisar.py`, avaliação cega e tabela no README.
+4. ~~**Terminar a comparação** com as entradas corrigidas: Groq, Gemini e Ollama de novo, conferência no `revisar.py`, avaliação cega e tabela no README.~~ **Feito (26/12/2026); falta conferir no `revisar.py`.**
 
 **Depois**
 

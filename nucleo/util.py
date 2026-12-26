@@ -1,12 +1,21 @@
 """Funções auxiliares: leitura de legendas, .env, limpeza de texto."""
 import os
 import re
+import sys
 from pathlib import Path
 
 import pysubs2
 
 # Codificações comuns em legendas coreanas e ocidentais, na ordem de tentativa.
 CODIFICACOES = ["utf-8-sig", "utf-8", "cp949", "euc-kr", "utf-16", "cp1252"]
+
+
+def terminal_utf8():
+    """Põe stdout e stderr em UTF-8. No Windows, quando a saída vai para um arquivo ou é capturada
+    por outro programa, o Python usa cp1252, que não tem "→" nem coreano, e o print quebra."""
+    for fluxo in (sys.stdout, sys.stderr):
+        if hasattr(fluxo, "reconfigure"):
+            fluxo.reconfigure(encoding="utf-8")
 
 
 def carregar_env(caminho=".env"):

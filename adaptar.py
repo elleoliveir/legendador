@@ -20,7 +20,7 @@ from pathlib import Path
 
 from nucleo import adaptador, agentes, qa, saida
 from nucleo.llm import ErroModelo, criar_cliente
-from nucleo.util import carregar_env
+from nucleo.util import carregar_env, terminal_utf8
 from traduzir import ler_yaml
 
 RAIZ = Path(__file__).resolve().parent
@@ -126,4 +126,5 @@ def main():
 
 
 if __name__ == "__main__":
+    terminal_utf8()
     main()

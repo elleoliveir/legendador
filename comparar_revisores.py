@@ -21,7 +21,7 @@ from pathlib import Path
 
 from nucleo import agentes, qa, saida, tela
 from nucleo.llm import criar_cliente
-from nucleo.util import carregar_env
+from nucleo.util import carregar_env, terminal_utf8
 
 RAIZ = Path(__file__).resolve().parent
 sys.path.insert(0, str(RAIZ))
@@ -549,4 +549,5 @@ def main():
 
 
 if __name__ == "__main__":
+    terminal_utf8()
     main()

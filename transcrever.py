@@ -17,7 +17,7 @@ import pysubs2
 
 from nucleo import transcricao as tr
 from nucleo.qa import quebrar_linhas
-from nucleo.util import carregar_env
+from nucleo.util import carregar_env, terminal_utf8
 
 RAIZ = Path(__file__).resolve().parent
 sys.path.insert(0, str(RAIZ))
@@ -159,4 +159,5 @@ def main():
 
 
 if __name__ == "__main__":
+    terminal_utf8()
     main()

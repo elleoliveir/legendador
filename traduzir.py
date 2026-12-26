@@ -18,7 +18,7 @@ import yaml
 from nucleo import adaptador, agentes, qa, saida, tela, video
 from nucleo.alinhar import alinhar, resumo_alinhamento
 from nucleo.llm import criar_cliente
-from nucleo.util import carregar_env
+from nucleo.util import carregar_env, terminal_utf8
 
 RAIZ = Path(__file__).resolve().parent
 
@@ -353,4 +353,5 @@ def main():
 
 
 if __name__ == "__main__":
+    terminal_utf8()
     main()

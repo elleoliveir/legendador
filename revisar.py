@@ -24,6 +24,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
 
+from nucleo.util import terminal_utf8
+
 RAIZ = Path(__file__).resolve().parent
 PAGINA = RAIZ / "revisao" / "index.html"
 PASTAS = ("entrada", "saida", "resultados")
@@ -255,4 +257,5 @@ def main():
 
 
 if __name__ == "__main__":
+    terminal_utf8()
     main()

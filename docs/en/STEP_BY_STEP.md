@@ -173,3 +173,24 @@ python comparar_revisores.py --nome ID --avaliar --readme
 ```
 
 The table goes to `resultados\ID\comparacao.md` and into both READMEs.
+
+## 9. Run with Docker
+
+Instead of steps 1 and 2, you can run everything in a container, which already includes Python, ffmpeg, Deno and yt-dlp. It needs [Docker Desktop](https://www.docker.com/products/docker-desktop/) (`winget install Docker.DockerDesktop`), which uses WSL2.
+
+```powershell
+docker compose build
+docker compose --profile cpu up -d ollama
+docker compose exec ollama ollama pull qwen3:4b
+docker compose run --rm legendador python traduzir.py --checar
+docker compose run --rm legendador yt-dlp --no-playlist -f "bv*[vcodec^=avc1][height<=1080]+ba[ext=m4a]/b[ext=mp4]/bv*+ba" --merge-output-format mp4 --write-subs --sub-langs "ko,en" --convert-subs srt -o "entrada/%(id)s.%(ext)s" "URL"
+docker compose run --rm legendador python traduzir.py --ko saida/ID.ko.srt --en entrada/ID.en.srt
+docker compose up legendador
+```
+
+- `.env` (step 3) stays in the project folder: Docker reads the keys from it, but it never enters the image.
+- Videos, subtitles and results stay in the same project folders (`entrada\`, `saida\`, `trabalho\`, `resultados\`), so commands inside and outside Docker see the same files.
+- The review room opens at `http://127.0.0.1:8765`; open the address in your browser. `Ctrl+C` closes it.
+- **GPU:** replace `--profile cpu up -d ollama` with `--profile gpu up -d ollama-gpu` (and `exec ollama` with `exec ollama-gpu`). On Windows, it needs WSL2 and an up-to-date NVIDIA driver; with Docker Desktop, that's enough. With Docker Engine directly in a WSL2 distribution, also install the NVIDIA Container Toolkit. Test with `docker run --rm --gpus all ubuntu nvidia-smi`.
+- **Or use the Windows Ollama**, which already uses the GPU: `$env:OLLAMA_URL="http://host.docker.internal:11434"` before `docker compose run`, without starting the `ollama` service. Don't let both load models at the same time: the card's 4 GB can't hold two.
+- Whisper (`transcrever.py`) runs on the CPU inside the container, much more slowly than on the GPU in step 2.

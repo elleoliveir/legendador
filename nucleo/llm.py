@@ -112,8 +112,13 @@ class ClienteBase:
 
 # ---------------------------------------------------------------- Ollama
 
+# Endereço do Ollama quando o config.yaml não define "url". No Docker, o docker-compose.yml aponta
+# OLLAMA_URL para o serviço ollama (http://ollama:11434).
+OLLAMA_URL_PADRAO = "http://localhost:11434"
+
+
 class Ollama(ClienteBase):
-    def __init__(self, modelo, url="http://localhost:11434", num_ctx=4096,
+    def __init__(self, modelo, url=None, num_ctx=4096,
                  temperatura=0.3, timeout=900, num_gpu=None):
         super().__init__()
         # num_gpu: quantas camadas do modelo vão para a GPU. None = o Ollama decide. Em placas pequenas
@@ -121,7 +126,7 @@ class Ollama(ClienteBase):
         # compartilhada), o que é bem mais lento que rodar as camadas restantes na CPU.
         self.num_gpu = num_gpu
         self.modelo = modelo
-        self.url = url.rstrip("/")
+        self.url = (url or os.environ.get("OLLAMA_URL") or OLLAMA_URL_PADRAO).rstrip("/")
         self.num_ctx = num_ctx
         self.temperatura = temperatura
         self.timeout = timeout
@@ -529,7 +534,7 @@ def criar_cliente(cfg):
     """cfg: dict com 'provedor', 'modelo' e opções (veja config.yaml)."""
     prov = cfg.get("provedor", "ollama")
     if prov == "ollama":
-        return Ollama(cfg["modelo"], url=cfg.get("url", "http://localhost:11434"),
+        return Ollama(cfg["modelo"], url=cfg.get("url"),
                       num_ctx=cfg.get("num_ctx", 4096), temperatura=cfg.get("temperatura", 0.3),
                       num_gpu=cfg.get("num_gpu"))
     if prov == "gemini":

@@ -6,6 +6,8 @@
 legenda_base: en
 
 # Tradutor A: coreano → português (roda no seu notebook pelo Ollama)
+# Endereço do Ollama: "url:" em cada modelo; sem ela, vale a variável OLLAMA_URL (no Docker,
+# http://ollama:11434) e, sem a variável, http://localhost:11434.
 tradutor_ko:
   provedor: ollama
   modelo: qwen3:4b          # cabe inteiro na GPU. Mais qualidade (mais lento): qwen3:8b

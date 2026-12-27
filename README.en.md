@@ -125,6 +125,24 @@ python traduzir.py --checar              # checks pipeline models, keys and ffmp
 python comparar_revisores.py --checar    # checks the reviewers in the comparison
 ```
 
+## Run with Docker
+
+An alternative to the installation above: the image already includes Python 3.13, ffmpeg, Deno and yt-dlp. The project's `entrada/`, `saida/`, `trabalho/` and `resultados/` folders are mounted as volumes, and the keys come from `.env` through `env_file`, never entering the image.
+
+```powershell
+docker compose build
+docker compose --profile cpu up -d ollama            # Ollama on the CPU (with a GPU: --profile gpu up -d ollama-gpu)
+docker compose exec ollama ollama pull qwen3:4b      # with a GPU: exec ollama-gpu
+docker compose run --rm legendador python traduzir.py --checar
+docker compose run --rm legendador python traduzir.py --ko saida/EP.ko.srt --en entrada/EP.en.srt
+docker compose up legendador                         # review room at http://127.0.0.1:8765
+docker compose run --rm legendador python -m pytest -q
+```
+
+- **GPU on Windows:** the `gpu` profile needs WSL2 and an up-to-date NVIDIA driver on Windows. With Docker Desktop (WSL2 backend), that's enough; with Docker Engine installed directly in a WSL2 distribution (or on Linux), also install the NVIDIA Container Toolkit. Without a GPU, use the `cpu` profile: it works, just much more slowly.
+- **Ollama already installed on Windows:** to use the Windows Ollama, which already sees the GPU, set `$env:OLLAMA_URL="http://host.docker.internal:11434"` before `docker compose run` and don't start the `ollama` service. Don't let both load models at the same time: the RTX 3050's 4 GB can't hold two.
+- Whisper (`transcrever.py`) runs on the CPU inside the container.
+
 ## Usage
 
 Commands and options are in Portuguese, matching the code.
@@ -186,6 +204,8 @@ comparar_revisores.py    reviewer benchmark: cost, time, quality, blind evaluati
 adaptar.py               runs only the adapter on an existing review
 revisar.py               local review room: video + subtitles in the browser, reloads by itself
 revisao/index.html       the review room page
+Dockerfile               image with Python, ffmpeg, Deno and yt-dlp
+docker-compose.yml       legendador + Ollama (CPU or GPU), data folders as volumes
 config.yaml              models, limits, providers and prices
 glossario.yaml           adaptation rules (honorifics, tone, terms)
 nucleo/
@@ -211,7 +231,7 @@ pytest
 ruff check .
 ```
 
-Tests use a simulated model and synthetic subtitles: they run in seconds, with no GPU, internet or keys. CI runs lint and tests on Python 3.11–3.13 on every push.
+Tests use a simulated model and synthetic subtitles: they run in seconds, with no GPU, internet or keys. CI runs lint and tests on Python 3.11–3.13 and builds the Docker image on every push.
 
 ## Known limitations
 

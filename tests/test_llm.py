@@ -191,3 +191,12 @@ def test_gemini_504_tenta_de_novo_troca_de_modelo_e_cai_para_a_reserva(relogio, 
         g.gerar_json("s", "u", {"type": "object"})
     assert "gemini-3.7-flash" in modelos            # trocou de modelo antes de desistir
     assert len(modelos) < 15                        # e não fica tentando para sempre
+
+
+def test_url_do_ollama_vem_do_config_da_variavel_ou_do_padrao(monkeypatch):
+    monkeypatch.delenv("OLLAMA_URL", raising=False)
+    assert L.criar_cliente({"provedor": "ollama", "modelo": "m"}).url == "http://localhost:11434"
+    monkeypatch.setenv("OLLAMA_URL", "http://ollama:11434/")    # o docker-compose.yml define assim
+    assert L.criar_cliente({"provedor": "ollama", "modelo": "m"}).url == "http://ollama:11434"
+    cfg = {"provedor": "ollama", "modelo": "m", "url": "http://outro:1234"}
+    assert L.criar_cliente(cfg).url == "http://outro:1234"      # o config.yaml tem prioridade

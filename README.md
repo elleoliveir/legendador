@@ -123,6 +123,24 @@ python traduzir.py --checar              # testa modelos do pipeline, chaves e f
 python comparar_revisores.py --checar    # testa os revisores da comparação
 ```
 
+## Rodar com Docker
+
+Alternativa à instalação acima: a imagem já traz Python 3.13, ffmpeg, Deno e yt-dlp. As pastas `entrada/`, `saida/`, `trabalho/` e `resultados/` do projeto são montadas como volumes, e as chaves vêm do `.env` pelo `env_file`, sem entrar na imagem.
+
+```powershell
+docker compose build
+docker compose --profile cpu up -d ollama            # Ollama na CPU (com GPU: --profile gpu up -d ollama-gpu)
+docker compose exec ollama ollama pull qwen3:4b      # com GPU: exec ollama-gpu
+docker compose run --rm legendador python traduzir.py --checar
+docker compose run --rm legendador python traduzir.py --ko saida/EP.ko.srt --en entrada/EP.en.srt
+docker compose up legendador                         # sala de revisão em http://127.0.0.1:8765
+docker compose run --rm legendador python -m pytest -q
+```
+
+- **GPU no Windows:** o perfil `gpu` precisa do WSL2 e do driver NVIDIA atualizado no Windows. Com o Docker Desktop (backend WSL2), isso basta; com o Docker Engine instalado direto numa distribuição do WSL2 (ou no Linux), instale também o NVIDIA Container Toolkit. Sem GPU, use o perfil `cpu`: funciona, só que bem mais devagar.
+- **Ollama já instalado no Windows:** para usar o Ollama do próprio Windows, que já enxerga a GPU, defina `$env:OLLAMA_URL="http://host.docker.internal:11434"` antes do `docker compose run` e não suba o serviço `ollama`. Não deixe os dois carregando modelos ao mesmo tempo: os 4 GB da RTX 3050 não comportam dois.
+- O Whisper (`transcrever.py`) roda na CPU dentro do container.
+
 ## Uso
 
 **Vídeo sem legenda nenhuma** — gera o coreano do áudio, traduz e coloca a faixa PT-BR no MKV:
@@ -182,6 +200,8 @@ comparar_revisores.py    benchmark de revisores: custo, tempo, qualidade, avalia
 adaptar.py               roda só o adaptador sobre uma revisão que já existe
 revisar.py               sala de revisão local: vídeo + legendas no navegador, recarrega sozinha
 revisao/index.html       a página da sala de revisão
+Dockerfile               imagem com Python, ffmpeg, Deno e yt-dlp
+docker-compose.yml       legendador + Ollama (CPU ou GPU), pastas de dados como volumes
 config.yaml              modelos, limites, provedores e preços
 glossario.yaml           regras de adaptação (honoríficos, tom, termos)
 nucleo/
@@ -207,7 +227,7 @@ pytest
 ruff check .
 ```
 
-Os testes usam um modelo simulado e legendas sintéticas: rodam em segundos, sem GPU, sem internet e sem chaves. O CI roda lint e testes em Python 3.11–3.13 a cada push.
+Os testes usam um modelo simulado e legendas sintéticas: rodam em segundos, sem GPU, sem internet e sem chaves. O CI roda lint e testes em Python 3.11–3.13 e constrói a imagem Docker a cada push.
 
 ## Limitações conhecidas
 

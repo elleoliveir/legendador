@@ -1,0 +1,27 @@
+# segredos: as chaves entram pelo env_file do docker-compose.yml, nunca pela imagem
+.env
+.env.*
+!.env.exemplo
+
+# ambiente e git
+.venv/
+.git/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.vscode/
+
+# mídia e dados de trabalho (montados como volumes)
+entrada/
+saida/
+trabalho/
+resultados/
+*.mp4
+*.mkv
+*.webm
+*.mov
+*.avi
+*.m4a
+*.wav
+*.zip

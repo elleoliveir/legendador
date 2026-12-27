@@ -3,13 +3,15 @@
 
     python revisar.py                 # abre http://127.0.0.1:8765 no navegador
     python revisar.py --porta 9000 --nao-abrir
+    python revisar.py --host 0.0.0.0 --nao-abrir   # dentro do Docker (veja o docker-compose.yml)
 
 Procura sozinho:
 - vídeos em entrada/ (mp4, mkv, webm, mov);
 - legendas do mesmo episódio em saida/ (tradução final, transcrição), entrada/ (legenda oficial)
   e resultados/<episódio>/*/ (cada revisor da comparação e as linhas de base guardadas).
 A página consulta a lista a cada poucos segundos: quando uma tradução nova aparece ou é
-atualizada, ela recarrega sozinha. O servidor só atende este computador (127.0.0.1).
+atualizada, ela recarrega sozinha. O servidor só atende este computador (127.0.0.1), a não ser
+que --host diga outro endereço.
 """
 import argparse
 import json
@@ -237,10 +239,12 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     ap = argparse.ArgumentParser(description="Abre vídeo e legendas do projeto no navegador.")
     ap.add_argument("--porta", type=int, default=8765)
+    ap.add_argument("--host", default="127.0.0.1",
+                    help="endereço em que o servidor escuta (0.0.0.0 dentro de um container)")
     ap.add_argument("--nao-abrir", action="store_true", help="não abre o navegador sozinho")
     args = ap.parse_args()
     eps = listar_episodios()
-    servidor = ThreadingHTTPServer(("127.0.0.1", args.porta), Handler)
+    servidor = ThreadingHTTPServer((args.host, args.porta), Handler)
     url = f"http://127.0.0.1:{args.porta}/"
     print(f"Sala de revisão em {url}")
     for e in eps[:5]:

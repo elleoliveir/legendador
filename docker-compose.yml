@@ -1,0 +1,54 @@
+# Legendador + Ollama. Veja a seção "Rodar com Docker" no README.
+#
+#   docker compose --profile cpu up -d ollama          # Ollama na CPU
+#   docker compose --profile gpu up -d ollama-gpu      # ou na GPU NVIDIA
+#   docker compose up legendador                        # sala de revisão em http://127.0.0.1:8765
+#   docker compose run --rm legendador python traduzir.py --ko saida/EP.ko.srt --en entrada/EP.en.srt
+
+x-ollama: &ollama
+  image: ollama/ollama:latest
+  volumes:
+    - ollama:/root/.ollama          # modelos baixados ficam aqui entre uma execução e outra
+  environment:
+    OLLAMA_FLASH_ATTENTION: "1"
+    OLLAMA_KV_CACHE_TYPE: q8_0
+  restart: unless-stopped
+
+services:
+  legendador:
+    build: .
+    image: legendador
+    env_file:
+      - path: .env                  # chaves das APIs; o arquivo nunca entra na imagem
+        required: false
+    environment:
+      # o config.yaml não fixa a url do Ollama: o código lê esta variável
+      OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
+    volumes:
+      - ./entrada:/app/entrada
+      - ./saida:/app/saida
+      - ./trabalho:/app/trabalho
+      - ./resultados:/app/resultados
+    ports:
+      - "127.0.0.1:${PORTA:-8765}:8765"   # só este computador, como no revisar.py fora do Docker
+
+  ollama:
+    <<: *ollama
+    profiles: [cpu]
+
+  ollama-gpu:
+    <<: *ollama
+    profiles: [gpu]
+    networks:
+      default:
+        aliases: [ollama]           # o legendador acha este serviço pelo mesmo nome, ollama
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+volumes:
+  ollama:

@@ -173,3 +173,24 @@ python comparar_revisores.py --nome ID --avaliar --readme
 ```
 
 A tabela vai para `resultados\ID\comparacao.md` e para o README.
+
+## 9. Rodar com Docker
+
+Em vez dos passos 1 e 2, dá para rodar tudo num container, que já traz Python, ffmpeg, Deno e yt-dlp. Precisa do [Docker Desktop](https://www.docker.com/products/docker-desktop/) (`winget install Docker.DockerDesktop`), que usa o WSL2.
+
+```powershell
+docker compose build
+docker compose --profile cpu up -d ollama
+docker compose exec ollama ollama pull qwen3:4b
+docker compose run --rm legendador python traduzir.py --checar
+docker compose run --rm legendador yt-dlp --no-playlist -f "bv*[vcodec^=avc1][height<=1080]+ba[ext=m4a]/b[ext=mp4]/bv*+ba" --merge-output-format mp4 --write-subs --sub-langs "ko,en" --convert-subs srt -o "entrada/%(id)s.%(ext)s" "URL"
+docker compose run --rm legendador python traduzir.py --ko saida/ID.ko.srt --en entrada/ID.en.srt
+docker compose up legendador
+```
+
+- O `.env` (passo 3) continua na pasta do projeto: o Docker lê as chaves dele, mas ele nunca entra na imagem.
+- Vídeos, legendas e resultados ficam nas mesmas pastas do projeto (`entrada\`, `saida\`, `trabalho\`, `resultados\`), então os comandos de fora e de dentro do Docker enxergam os mesmos arquivos.
+- A sala de revisão abre em `http://127.0.0.1:8765`; abra o endereço no navegador. `Ctrl+C` fecha.
+- **GPU:** troque `--profile cpu up -d ollama` por `--profile gpu up -d ollama-gpu` (e `exec ollama` por `exec ollama-gpu`). No Windows, precisa do WSL2 e do driver NVIDIA atualizado; com o Docker Desktop, isso basta. Com o Docker Engine direto numa distribuição do WSL2, instale também o NVIDIA Container Toolkit. Teste com `docker run --rm --gpus all ubuntu nvidia-smi`.
+- **Ou use o Ollama do Windows**, que já usa a GPU: `$env:OLLAMA_URL="http://host.docker.internal:11434"` antes do `docker compose run`, sem subir o serviço `ollama`. Não deixe os dois carregando modelos ao mesmo tempo: os 4 GB da placa não comportam dois.
+- O Whisper (`transcrever.py`) roda na CPU dentro do container, bem mais devagar que na GPU do passo 2.

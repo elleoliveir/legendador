@@ -200,3 +200,21 @@ def test_url_do_ollama_vem_do_config_da_variavel_ou_do_padrao(monkeypatch):
     assert L.criar_cliente({"provedor": "ollama", "modelo": "m"}).url == "http://ollama:11434"
     cfg = {"provedor": "ollama", "modelo": "m", "url": "http://outro:1234"}
     assert L.criar_cliente(cfg).url == "http://outro:1234"      # o config.yaml tem prioridade
+
+
+def test_429_grava_o_corpo_da_resposta_no_log_uma_vez(relogio, monkeypatch, capsys):
+    corpo = {"error": {"message": "google/gemma-4-31b-it:free is temporarily rate-limited upstream.",
+                       "metadata": {"provider_name": "Google AI Studio"}}}
+    respostas = [Resp(429, corpo), Resp(429, corpo),
+                 Resp(200, {"choices": [{"message": {"content": '{"ok": 3}'}}]})]
+    monkeypatch.setattr(L.requests, "post", lambda *a, **k: respostas.pop(0))
+    assert _groq().gerar_json("s", "u", {}) == {"ok": 3}
+    log = capsys.readouterr().out
+    assert log.count("resposta 429:") == 1                  # o mesmo corpo não se repete no log
+    assert "rate-limited upstream" in log and "Google AI Studio" in log
+
+
+def test_trecho_da_resposta_junta_as_primeiras_linhas_e_corta():
+    assert L.trecho_da_resposta("a\n\n b \nc\nd\ne") == "a | b | c | d"
+    assert L.trecho_da_resposta("x" * 500, max_caracteres=10) == "x" * 10 + "..."
+    assert L.trecho_da_resposta(None) == ""

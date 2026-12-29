@@ -45,6 +45,13 @@ def estimar_tokens(texto):
     return int(ascii_ / 4 + (len(texto) - ascii_) * 1.0) + 8
 
 
+def trecho_da_resposta(texto, linhas=4, max_caracteres=400):
+    """As primeiras linhas do corpo de uma resposta de erro, numa linha só, para o log."""
+    partes = [x.strip() for x in str(texto or "").splitlines() if x.strip()][:linhas]
+    junto = " | ".join(partes)
+    return junto if len(junto) <= max_caracteres else junto[:max_caracteres] + "..."
+
+
 def _segundos(valor):
     """Converte '7.66s', '1m2.5s', '2h3m' ou '12' em segundos."""
     if valor is None:
@@ -100,6 +107,14 @@ class ClienteBase:
         modelo = modelo or getattr(self, "modelo", None)
         if modelo and modelo not in self.uso["modelos"]:
             self.uso["modelos"].append(modelo)
+
+    def _mostrar_corpo(self, status, texto):
+        """Grava no log o corpo de um 429/503 (só quando muda), para saber de quem é o limite:
+        da nossa conta (cota, por minuto) ou do provedor (sobrecarga, "rate-limited upstream")."""
+        trecho = trecho_da_resposta(texto)
+        if trecho and trecho != getattr(self, "_ultimo_corpo", None):
+            self._ultimo_corpo = trecho
+            print(f"    resposta {status}: {trecho}")
 
     def _dormir(self, segundos, motivo=None):
         if segundos <= 0:
@@ -267,6 +282,9 @@ class Gemini(ClienteBase):
                                                  "500 INTERNAL", "502", "INTERNAL"))
                 ocupado = ocupado or "timed out" in msg.lower() or "timeout" in type(e).__name__.lower()
                 limite = "429" in msg or "RESOURCE_EXHAUSTED" in msg
+                if limite or ocupado:
+                    codigo = re.match(r"\s*(\d{3})\b", msg)
+                    self._mostrar_corpo(codigo.group(1) if codigo else "do servidor", msg)
                 if self.raciocinio and "400" in msg and "think" in msg.lower():
                     print(f"    {self.modelo} não aceita ajuste de raciocínio; usando o padrão.")
                     self.raciocinio = None
@@ -448,6 +466,7 @@ class OpenAICompat(ClienteBase):
                 raise LoteGrandeDemais(f"{self.nome()}: pedido grande demais (413)")
             if r.status_code in (429, 500, 502, 503, 504):
                 self.uso["falhas"] += 1
+                self._mostrar_corpo(r.status_code, r.text)
                 texto = r.text.lower()
                 espera_pedida = _segundos(r.headers.get("retry-after"))
                 m = re.search(r"try again in ([\dhms.]+)", texto)

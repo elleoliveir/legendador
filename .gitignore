@@ -22,6 +22,8 @@ resultados/**/avaliacao_cega.csv
 resultados/**/avaliacao_cega.chave.json
 # registros internos (pastas que começam com _, como _base_ollama_completo)
 resultados/**/_*/
+# versões antigas guardadas para consulta (ex.: metricas_misturados_antigo.json)
+resultados/**/*_antigo*
 
 # coisas do Windows/editor
 Thumbs.db

@@ -11,21 +11,19 @@ Fluxo:
   4. python comparar_revisores.py --nome EP --avaliar --readme
 """
 import argparse
-import csv
 import hashlib
 import json
-import random
 import sys
 import time
 from pathlib import Path
 
-from nucleo import agentes, qa, saida, tela
+from nucleo import agentes, avaliacao, qa, saida, tela
 from nucleo.llm import criar_cliente
 from nucleo.util import carregar_env, terminal_utf8
 
 RAIZ = Path(__file__).resolve().parent
 sys.path.insert(0, str(RAIZ))
-from traduzir import ler_yaml, ms  # noqa: E402
+from traduzir import ler_yaml  # noqa: E402
 
 # ------------------------------------------------------------- métricas
 
@@ -242,58 +240,13 @@ def gerar_avaliacao_cega(falas, provs, pasta, n, semente=42):
         arq = pasta / p / "estado.json"
         if arq.exists():
             revisoes[p] = json.loads(arq.read_text(encoding="utf-8")).get("revisao", {})
-    provs = [p for p in provs if p in revisoes]
-    candidatas = [f for f in falas if (f["ko"] or f["en"])
-                  and all(revisoes[p].get(str(f["id"]), {}).get("texto") for p in provs)]
-    # prioriza falas em que os revisores discordam: é onde a avaliação diz algo
-    discordam = [f for f in candidatas
-                 if len({revisoes[p][str(f["id"])]["texto"] for p in provs}) > 1]
-    rnd = random.Random(semente)
-    amostra = rnd.sample(discordam, min(n, len(discordam)))
-    if len(amostra) < n:
-        resto = [f for f in candidatas if f not in amostra]
-        amostra += rnd.sample(resto, min(n - len(amostra), len(resto)))
-    amostra.sort(key=lambda f: f["inicio"])
-
-    rotulos = list("PQRSTUVW")[:len(provs)]
-    chave = {}
     arq_csv = pasta / "avaliacao_cega.csv"
-    with open(arq_csv, "w", newline="", encoding="utf-8-sig") as fp:
-        w = csv.writer(fp, delimiter=";")
-        w.writerow(["id", "tempo", "coreano", "ingles"] +
-                   [f"opcao_{r}" for r in rotulos] + [f"nota_{r}" for r in rotulos] + ["comentario"])
-        for f in amostra:
-            ordem = provs[:]
-            rnd.shuffle(ordem)
-            chave[str(f["id"])] = dict(zip(rotulos, ordem, strict=True))
-            w.writerow([f["id"], ms(f["inicio"]), f["ko"], f["en"]] +
-                       [revisoes[p][str(f["id"])]["texto"] for p in ordem] +
-                       [""] * len(rotulos) + [""])
-    (pasta / "avaliacao_cega.chave.json").write_text(json.dumps(chave, indent=1), encoding="utf-8")
-    return arq_csv, len(amostra)
+    n = avaliacao.gerar(falas, revisoes, arq_csv, pasta / "avaliacao_cega.chave.json", n, semente)
+    return arq_csv, n
 
 
 def ler_avaliacao(pasta):
-    arq_csv = pasta / "avaliacao_cega.csv"
-    arq_chave = pasta / "avaliacao_cega.chave.json"
-    if not arq_csv.exists() or not arq_chave.exists():
-        return {}
-    chave = json.loads(arq_chave.read_text(encoding="utf-8"))
-    notas = {}
-    with open(arq_csv, newline="", encoding="utf-8-sig") as fp:
-        amostra = fp.read(2048)
-        fp.seek(0)
-        sep = ";" if amostra.count(";") >= amostra.count(",") else ","
-        for linha in csv.DictReader(fp, delimiter=sep):
-            mapa = chave.get(str(linha.get("id", "")).strip(), {})
-            for rotulo, prov in mapa.items():
-                bruto = (linha.get(f"nota_{rotulo}") or "").strip().replace(",", ".")
-                if bruto:
-                    try:
-                        notas.setdefault(prov, []).append(float(bruto))
-                    except ValueError:
-                        pass
-    return {p: (sum(v) / len(v), len(v)) for p, v in notas.items() if v}
+    return avaliacao.ler(pasta / "avaliacao_cega.csv", pasta / "avaliacao_cega.chave.json")
 
 
 # ----------------------------------------------------------------- tabela
@@ -520,10 +473,7 @@ def main():
         nomes = [m["provedor"] for m in metricas]
         chave_existente = pasta / "avaliacao_cega.chave.json"
         ja_tem_notas = bool(ler_avaliacao(pasta))
-        provs_na_chave = set()
-        if chave_existente.exists():
-            for mapa in json.loads(chave_existente.read_text(encoding="utf-8")).values():
-                provs_na_chave |= set(mapa.values())
+        provs_na_chave = avaliacao.versoes_na_chave(chave_existente)
         if args.nova_amostra or not chave_existente.exists() or (provs_na_chave != set(nomes) and not ja_tem_notas):
             arq_csv, n = gerar_avaliacao_cega(falas, nomes, pasta, args.amostra)
             print(f"\nAvaliação cega: {arq_csv} ({n} falas). Dê notas de 1 a 5 nas colunas nota_P, nota_Q...")

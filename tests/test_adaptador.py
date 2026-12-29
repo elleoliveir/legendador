@@ -1,4 +1,7 @@
+import pytest
+
 from nucleo import adaptador
+from nucleo.llm import ErroModelo
 from nucleo.simulado import Simulado
 
 QA = {"max_linhas": 2, "max_caracteres_linha": 42, "max_cps": 17}
@@ -79,3 +82,31 @@ def test_revisao_nova_refaz_so_o_bloco_dela():
     assert cli.uso["requisicoes"] == antes + 1
     assert estado["revisao"]["5"]["texto"] == "[AD] revisada de novo"
     assert estado["revisao"]["0"]["texto"] == "[AD] fala 0"
+
+
+def test_descartes_dos_blocos_ja_feitos_continuam_contando(monkeypatch):
+    falas, estado = _falas(6), _estado(6)
+    cli = Simulado("adaptador")
+    cfg = {"tamanho_bloco": 3, "sobreposicao": 0, "resumo": False}
+    original = adaptador.validar_mudancas
+
+    def com_um_descarte(*a, **kw):
+        aceitas, descartes = original(*a, **kw)
+        return aceitas, {**descartes, "texto vazio": 1}
+
+    monkeypatch.setattr(adaptador, "validar_mudancas", com_um_descarte)
+    assert adaptador.adaptar(cli, falas, estado, lambda: None, QA, {}, cfg)["descartes"] == {"texto vazio": 2}
+    # rodada retomada (nada a refazer): os descartes da primeira continuam no total
+    res = adaptador.adaptar(cli, falas, estado, lambda: None, QA, {}, cfg)
+    assert res["mudadas_agora"] == 0 and res["descartes"] == {"texto vazio": 2}
+    adaptador.desfazer(estado)
+    assert "adaptacao_descartes" not in estado
+
+
+def test_resumo_obrigatorio_para_a_medicao():
+    # numa medição (--modelo-unico), sem o resumo a entrada seria outra: para em vez de seguir
+    falas, estado = _falas(6), _estado(6)
+    cfg = {"tamanho_bloco": 3, "sobreposicao": 0, "resumo_obrigatorio": True}
+    with pytest.raises(ErroModelo):
+        adaptador.adaptar(Simulado("cota0"), falas, estado, lambda: None, QA, {}, cfg)
+    assert not any(r.get("adaptada") for r in estado["revisao"].values())

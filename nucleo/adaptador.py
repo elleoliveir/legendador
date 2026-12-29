@@ -136,7 +136,7 @@ def desfazer(estado):
             r.pop("texto_antes_de_encurtar", None)
             r.pop("adaptada", None)
             n += 1
-    for k in ("adaptacao_blocos", "adaptacao_contexto"):
+    for k in ("adaptacao_blocos", "adaptacao_contexto", "adaptacao_descartes"):
         estado.pop(k, None)
     return n
 
@@ -264,12 +264,15 @@ def adaptar(cliente, falas, estado, salvar, qa_cfg, glossario, cfg=None, context
     if len(blocos) > 1 and cfg.get("resumo", True):
         try:
             ctx = preparar_contexto(cliente, com_fala, base, estado, salvar, contexto_extra)
-        except ErroModelo as e:     # o resumo ajuda, mas não é indispensável
+        except ErroModelo as e:     # o resumo ajuda, mas não é indispensável (a não ser numa medição)
+            if cfg.get("resumo_obrigatorio"):
+                raise
             print(f"    Resumo do episódio indisponível ({str(e)[:120]}); seguindo sem ele.")
     cab_contexto = _bloco_contexto(ctx, contexto_extra)
 
     feitos = estado.setdefault("adaptacao_blocos", {})
-    total_descartes = {}
+    # descartes por bloco, guardados no estado: uma rodada retomada ainda conta os dos blocos já feitos
+    descartes_salvos = estado.setdefault("adaptacao_descartes", {})
     mudadas_agora = 0
     print(f"  Adaptador ({cliente.nome()}): {len(com_fala)} falas em {len(blocos)} bloco(s)...")
     for n_bloco, (i0, i1) in enumerate(blocos, 1):
@@ -322,8 +325,7 @@ def adaptar(cliente, falas, estado, salvar, qa_cfg, glossario, cfg=None, context
             r["texto_antes_de_adaptar"] = r["texto"]
             r["texto"] = novo
             r["adaptada"] = True
-        for k, v in descartes.items():
-            total_descartes[k] = total_descartes.get(k, 0) + v
+        descartes_salvos[f"{i0}-{i1}"] = descartes
         mudadas_agora += len(aceitas)
         feitos[f"{i0}-{i1}"] = assinatura
         salvar()
@@ -335,7 +337,13 @@ def adaptar(cliente, falas, estado, salvar, qa_cfg, glossario, cfg=None, context
     validas = {f"{i0}-{i1}" for i0, i1 in blocos}
     for k in [k for k in feitos if k not in validas]:
         feitos.pop(k)
+    for k in [k for k in descartes_salvos if k not in validas]:
+        descartes_salvos.pop(k)
     salvar()
+    total_descartes = {}
+    for descartes in descartes_salvos.values():
+        for k, v in descartes.items():
+            total_descartes[k] = total_descartes.get(k, 0) + v
     total = sum(1 for r in rev.values() if r.get("adaptada"))
     return {"mudadas": total, "mudadas_agora": mudadas_agora, "blocos": len(blocos),
             "descartes": total_descartes}

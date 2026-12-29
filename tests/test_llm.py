@@ -202,6 +202,30 @@ def test_url_do_ollama_vem_do_config_da_variavel_ou_do_padrao(monkeypatch):
     assert L.criar_cliente(cfg).url == "http://outro:1234"      # o config.yaml tem prioridade
 
 
+def test_gemini_desativado_sai_da_fila(relogio, monkeypatch):
+    genai = pytest.importorskip("google.genai")
+    monkeypatch.setenv("GEMINI_API_KEY", "teste")
+    modelos = []
+
+    class Modelos:
+        def generate_content(self, model, **kw):
+            modelos.append(model)
+            if model == "gemini-velho":
+                raise RuntimeError("404 NOT_FOUND. This model models/gemini-velho is no longer available.")
+
+            class R:
+                text, usage_metadata = '{"ok": true}', None
+            return R()
+
+    class Cli:
+        models = Modelos()
+
+    monkeypatch.setattr(genai, "Client", lambda **kw: Cli())
+    g = L.Gemini("gemini-velho", reservas=["gemini-novo"], pausa_entre_chamadas=0)
+    assert g.gerar_json("s", "u", {"type": "object"}) == {"ok": True}
+    assert modelos == ["gemini-velho", "gemini-novo"] and "gemini-velho" not in g.fila
+
+
 def test_429_grava_o_corpo_da_resposta_no_log_uma_vez(relogio, monkeypatch, capsys):
     corpo = {"error": {"message": "google/gemma-4-31b-it:free is temporarily rate-limited upstream.",
                        "metadata": {"provider_name": "Google AI Studio"}}}

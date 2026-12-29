@@ -289,6 +289,12 @@ class Gemini(ClienteBase):
                     print(f"    {self.modelo} não aceita ajuste de raciocínio; usando o padrão.")
                     self.raciocinio = None
                     continue
+                # modelo desativado pelo Google (404): sai da fila de vez e passa para o próximo
+                if ("404" in msg or "NOT_FOUND" in msg) and self.fila:
+                    antigo, self.modelo = self.modelo, self.fila.pop(0)
+                    print(f"    {antigo}: modelo indisponível. Trocando para {self.modelo}...")
+                    tentativas = 0
+                    continue
                 pode_trocar = diaria or trocas_por_instabilidade < len(self.fila)
                 if (diaria or (ocupado and tentativas >= 2)) and pode_trocar:
                     if self.fila:
